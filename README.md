@@ -217,7 +217,7 @@ contributors (ODbL) via [Protomaps](https://protomaps.com); trails and dispersed
 OpenStreetMap. Campgrounds from the [Recreation.gov](https://recreation.gov) RIDB API. Land
 boundaries, trails, forest roads and burn severity from the U.S. Forest Service, BLM and USGS;
 wildfire perimeters from NIFC. Geocoding (c) OpenStreetMap / Nominatim. Elevation from the
-Copernicus DEM and rainfall from ERA5, both via [Open-Meteo](https://open-meteo.com); terrain
+Copernicus DEM and recent rainfall, both via [Open-Meteo](https://open-meteo.com); terrain
 shading from Tilezen (USGS 3DEP and others). Satellite imagery (c) [Esri](https://www.esri.com).
 The complete, audited list with each provider's terms is in [Data sources](docs/data-sources.md#licences-and-attribution).
 

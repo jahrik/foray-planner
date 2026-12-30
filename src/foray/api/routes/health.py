@@ -201,7 +201,6 @@ def _bulk_stage_freshness(cfg: Settings, now: dt.datetime) -> list[LayerFreshnes
 # trickle once the DEM job has run.
 _BACKLOG_SPECS = [
     ("elevation", "elevation-backfill-dem"),
-    ("precip", "precip-backfill"),
 ]
 
 

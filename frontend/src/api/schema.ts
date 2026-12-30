@@ -1261,10 +1261,6 @@ export interface components {
             elevation_m?: number | null;
             /** Pheno Trend */
             pheno_trend?: string | null;
-            /** Precip Obs 7D Mm */
-            precip_obs_7d_mm?: number | null;
-            /** Precip Obs 30D Mm */
-            precip_obs_30d_mm?: number | null;
             /** Precip Recent 7D Mm */
             precip_recent_7d_mm?: number | null;
             /** Precip Recent 14D Mm */

@@ -1,55 +1,13 @@
-"""The ``precip_daily`` (per grid-cell-day) and ``precipitation`` (per-region trailing-
-window) layer caches (issue #226). Not the *per-observation* ``precip_7d_mm``/
-``precip_30d_mm`` columns - see ``observations.py`` for those."""
+"""The ``precipitation`` layer table: per-region trailing-window rain totals (issue #226)."""
 
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Collection, Mapping, Sequence
-from typing import Any, LiteralString
+from collections.abc import Collection, Sequence
 
 import psycopg
 
 # --- Precipitation cache (issue #226) -------------------------------------------------------
-
-
-def cached_precip(
-    con: psycopg.Connection, cell_id: str, start: dt.date, end: dt.date, *, source: str | None = None
-) -> dict[dt.date, float | None]:
-    """``date -> precip_mm`` already cached for ``cell_id`` in ``[start, end]`` (inclusive).
-
-    A day absent from the result was never fetched; a day present with value ``None`` is one
-    Open-Meteo returned null for (ERA5 lag). ``backfill_precip`` treats both the same - "not
-    known yet", so it refetches the span - and never records a window sum that touches such a
-    day. ``source`` restricts to one origin: the per-observation backfill trusts only ERA5
-    archive rows, never the provisional forecast rows the layer refresh also writes."""
-    query: LiteralString = "SELECT date, precip_mm FROM precip_daily WHERE cell_id = %s AND date BETWEEN %s AND %s"
-    params: list[Any] = [cell_id, start, end]
-    if source is not None:
-        query += " AND source = %s"
-        params.append(source)
-    rows = con.execute(query, params).fetchall()
-    return {day: (float(mm) if mm is not None else None) for day, mm in rows}
-
-
-def upsert_precip_days(con: psycopg.Connection, cell_id: str, days: Mapping[dt.date, float | None], source: str) -> int:
-    """Cache per-day precipitation for one grid cell. Overwrites an existing ``(cell_id, date)``
-    row so a later archive pull can replace a forecast estimate (or fill a previously-null day).
-    Returns rows written."""
-    if not days:
-        return 0
-    now = dt.datetime.now(dt.UTC)
-    with con.cursor() as cur:
-        cur.executemany(
-            """
-            INSERT INTO precip_daily (cell_id, date, precip_mm, source, fetched_at)
-            VALUES (%s, %s, %s, %s, %s)
-            ON CONFLICT (cell_id, date) DO UPDATE SET
-                precip_mm = EXCLUDED.precip_mm, source = EXCLUDED.source, fetched_at = EXCLUDED.fetched_at
-            """,
-            [(cell_id, day, mm, source, now) for day, mm in days.items()],
-        )
-    return len(days)
 
 
 def stale_precip_region_ids(con: psycopg.Connection, older_than_hours: float) -> list[str]:

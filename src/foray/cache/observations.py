@@ -1,10 +1,8 @@
-"""Observations table CRUD, plus the elevation/precip *per-observation* enrichment
-queries (``observations.elevation_m``/``precip_7d_mm``/``precip_30d_mm`` columns) -
-not the ``precip_daily``/``precipitation`` layer cache, see ``precip_cache.py`` for that."""
+"""Observations table CRUD, plus the per-observation elevation enrichment queries
+(``observations.elevation_m``)."""
 
 from __future__ import annotations
 
-import datetime as dt
 from collections.abc import Sequence
 from typing import Any, LiteralString
 
@@ -376,83 +374,5 @@ def set_observation_elevations(con: psycopg.Connection, rows: Sequence[tuple[int
     with con.cursor() as cur:
         cur.executemany(
             "UPDATE observations SET elevation_m = %s WHERE id = %s", [(elev, obs_id) for obs_id, elev in rows]
-        )
-    return len(rows)
-
-
-def observations_missing_precip(
-    con: psycopg.Connection,
-    limit: int,
-    *,
-    near: tuple[float, float] | None = None,
-    h3_resolution: int = _DEFAULT_H3_RESOLUTION,
-) -> list[tuple[int, float, float, dt.date]]:
-    """Up to ``limit`` research-grade, non-obscured observations with coordinates and an
-    ``observed_on`` but at least one of ``precip_7d_mm`` / ``precip_30d_mm`` still unset
-    (issue #226). Same research-grade/obscured/in-range filters as
-    :func:`observations_missing_elevation`; ordered by ``near`` (planar distance) when given.
-
-    ``precip_7d_mm IS NULL OR precip_30d_mm IS NULL`` is the pending sentinel: a row whose 7 d
-    sum lands but whose 30 d sum still touches an ERA5-null day is written partially (7 d only)
-    and reappears here next pass so the 30 d column gets retried too.
-
-    Observations dated before ERA5's coverage (1940) are excluded - Open-Meteo's archive has no
-    data for them and, left in, one such row 400s the archive request for its whole grid cell
-    and wedges the backfill (same reasoning as the lat/lng-range filter).
-
-    Without ``near`` (the hourly prod cron's whole-backlog drain), rows come from the
-    activity-weighted ``backfill_queue`` instead of oldest-``observed_on``-first - see
-    :func:`observations_missing_elevation`'s matching note (issue #334 PR 3). ``backfill_precip``
-    re-sorts each cell's members by ``observed_on`` itself once grouped, so the queue's return
-    order not being date-sorted doesn't matter here."""
-    if near is not None:
-        plat, plng = near
-        box_sql: LiteralString = " AND lat BETWEEN %s AND %s AND lng BETWEEN %s AND %s "
-        params: list[Any] = [
-            plat - _NEAR_WINDOW_DEG,
-            plat + _NEAR_WINDOW_DEG,
-            plng - _NEAR_WINDOW_DEG,
-            plng + _NEAR_WINDOW_DEG,
-        ]
-        order_sql: LiteralString = "ORDER BY (lat - %s) * (lat - %s) + (lng - %s) * (lng - %s)"
-        params += [plat, plat, plng, plng]
-        rows = con.execute(
-            """
-            SELECT id, lat, lng, observed_on FROM observations
-            WHERE (precip_7d_mm IS NULL OR precip_30d_mm IS NULL)
-                  AND observed_on >= DATE '1940-02-01'
-                  AND lat BETWEEN -90 AND 90 AND lng BETWEEN -180 AND 180
-                  AND quality_grade = 'research'
-                  AND NOT COALESCE(obscured, false)
-            """
-            + box_sql
-            + order_sql
-            + " LIMIT %s",
-            [*params, limit],
-        ).fetchall()
-        return [(int(obs_id), float(lat), float(lng), observed_on) for obs_id, lat, lng, observed_on in rows]
-    refresh_backfill_queue(con, "precip", h3_resolution)
-    obs_ids = dequeue_backfill_batch(con, "precip", limit)
-    if not obs_ids:
-        return []
-    # unnest(...) WITH ORDINALITY, not `id = ANY(%s)` - see the matching note in
-    # observations_missing_elevation.
-    rows = con.execute(
-        "SELECT o.id, o.lat, o.lng, o.observed_on FROM unnest(%s::bigint[]) WITH ORDINALITY AS t(id, ord) "
-        "JOIN observations o ON o.id = t.id ORDER BY t.ord",
-        [obs_ids],
-    ).fetchall()
-    return [(int(obs_id), float(lat), float(lng), observed_on) for obs_id, lat, lng, observed_on in rows]
-
-
-def set_observation_precip(con: psycopg.Connection, rows: Sequence[tuple[int, float | None, float | None]]) -> int:
-    """Write ``(observation_id, precip_7d_mm, precip_30d_mm)`` back. Callers pass only rows whose
-    7 d window was fully covered - a row still missing an ERA5 day is left NULL (pending)."""
-    if not rows:
-        return 0
-    with con.cursor() as cur:
-        cur.executemany(
-            "UPDATE observations SET precip_7d_mm = %s, precip_30d_mm = %s WHERE id = %s",
-            [(mm7, mm30, obs_id) for obs_id, mm7, mm30 in rows],
         )
     return len(rows)

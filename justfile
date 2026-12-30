@@ -136,13 +136,6 @@ ingest: db
 genera-refresh: db
     docker compose run --rm app foray genera-refresh
 
-# Drain the per-observation antecedent-rainfall backlog (issue #226, Open-Meteo ERA5 archive).
-# Ingest enriches new rows inline; this catches up the rest.
-[doc('Drain the per-observation antecedent-rainfall backlog (issue #226)')]
-[group('data')]
-backfill-precip: db
-    docker compose run --rm app foray backfill-precip
-
 # Recompute per-trail foraging density (issue A4c): research-grade fungi observations hugging
 # each trail line. One bounded set-based pass per run (stalest first); the scheduler cycles the
 # whole table. `--limit N` caps a run.

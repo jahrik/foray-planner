@@ -1,5 +1,5 @@
-"""Activity-weighted backfill priority queue (issue #334 PR 3) - lets the elevation/
-precip enrichment crons drain the cell a visitor is actually looking at first, instead
+"""Activity-weighted backfill priority queue (issue #334 PR 3) - lets the elevation
+enrichment cron drain the cell a visitor is actually looking at first, instead
 of strict oldest-first order. See ``observations.py`` for the callers."""
 
 from __future__ import annotations
@@ -11,19 +11,14 @@ import psycopg
 
 logger = logging.getLogger(__name__)
 
-# Same research-grade/non-obscured/in-range filters `observations_missing_elevation` and
-# `observations_missing_precip` already apply, factored out so `refresh_backfill_queue` stays
-# byte-for-byte in sync with what those functions consider eligible - a divergence here would
+# Same research-grade/non-obscured/in-range filters `observations_missing_elevation`
+# already applies, factored out so `refresh_backfill_queue` stays
+# byte-for-byte in sync with what that function considers eligible - a divergence here would
 # either queue rows that can never be drained (they'd need a `near` call to touch them) or,
 # worse, silently exclude rows a caller expects the cron sweep to reach.
 _BACKFILL_ELIGIBLE: dict[str, LiteralString] = {
     "elevation": (
         "elevation_m IS NULL AND lat BETWEEN -90 AND 90 AND lng BETWEEN -180 AND 180 "
-        "AND quality_grade = 'research' AND NOT COALESCE(obscured, false)"
-    ),
-    "precip": (
-        "(precip_7d_mm IS NULL OR precip_30d_mm IS NULL) AND observed_on >= DATE '1940-02-01' "
-        "AND lat BETWEEN -90 AND 90 AND lng BETWEEN -180 AND 180 "
         "AND quality_grade = 'research' AND NOT COALESCE(obscured, false)"
     ),
 }
@@ -36,7 +31,7 @@ _BACKFILL_ACTIVITY_WINDOW_DAYS = 180
 
 
 def refresh_backfill_queue(con: psycopg.Connection, kind: str, h3_resolution: int) -> int:
-    """(Re)populate ``backfill_queue`` for ``kind`` (``"elevation"`` or ``"precip"``) from
+    """(Re)populate ``backfill_queue`` for ``kind`` (``"elevation"``) from
     ``observations`` - the priority behind issue #334 PR 3's "prioritize backfill by region
     activity, not strict staleness order" (TODO.md E4).
 
@@ -48,8 +43,8 @@ def refresh_backfill_queue(con: psycopg.Connection, kind: str, h3_resolution: in
     enriched some other way (a live Refresh's ``near`` path, ``backfill-elevation-dem``), no
     longer eligible (revalidate found it non-research), or deleted outright simply stops
     reappearing, no separate cleanup pass needed. Cost is bounded by the *backlog* size, not the
-    whole table, via the same partial indexes (``ix_observations_elevation_missing`` /
-    ``ix_observations_precip_missing``) the un-queued query used - only the activity-scoring
+    whole table, via the same partial indexes (``ix_observations_elevation_missing``)
+    the un-queued query used - only the activity-scoring
     join scans a wider (but time-bounded) window.
 
     Priority is the count of research-grade observations in the same H3 cell (``h3_resolution``,

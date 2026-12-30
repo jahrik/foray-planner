@@ -38,8 +38,6 @@ CREATE TABLE IF NOT EXISTS observations (
     uri                 TEXT,
     obscured            BOOLEAN,
     elevation_m         INTEGER,  -- ground elevation (issue #36), enriched post-ingest via Open-Meteo
-    precip_7d_mm        DOUBLE PRECISION,  -- rain in the 7 d before observed_on (issue #226), post-ingest
-    precip_30d_mm       DOUBLE PRECISION,  -- rain in the 30 d before observed_on (issue #226), post-ingest
     -- The observation's own identification (issue #449), e.g. "Morchella importuna" - finer than
     -- `taxon_id`, which is always the genus. NULL until an ingest / resync / bulk load fills it.
     taxon_name          TEXT,
@@ -248,21 +246,6 @@ CREATE TABLE IF NOT EXISTS region_satellite (
     fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Daily precipitation cache (issue #226). One row per grid cell per day - `cell_id` is the
--- same "{ilat}_{ilng}" key `regions`/`phenology` derive in SQL (foray.geo.grid_cell), so the
--- weather geography reuses the region grid rather than inventing a second one. Raw per-day
--- values (mm) so the derived windows (7/14/30 d) are the only thing schema locks in. `precip_mm`
--- is nullable: Open-Meteo's ERA5 archive runs ~5-7 days behind and returns null for a day it
--- has no value for yet - stored as NULL and retried, never coerced to 0.
-CREATE TABLE IF NOT EXISTS precip_daily (
-    cell_id     TEXT NOT NULL,
-    date        DATE NOT NULL,
-    precip_mm   DOUBLE PRECISION,   -- daily precipitation_sum, mm; NULL = source had no value yet
-    source      TEXT,               -- "open-meteo-archive" | "open-meteo-forecast"
-    fetched_at  TIMESTAMPTZ,
-    PRIMARY KEY (cell_id, date)
-);
-
 -- Recent-rainfall-per-destination layer (issue #226 Part 2). One row per active region cell,
 -- refreshed on its own scheduler cadence (the daily `refresh-precip` job, jobs.yaml) from
 -- Open-Meteo's forecast API (past_days). Trailing-window sums ending "today"; informational
@@ -308,7 +291,7 @@ CREATE TABLE IF NOT EXISTS meta (
 # Bump whenever the SCHEMA string above OR the CONCURRENTLY index set in apply_schema changes,
 # so a running instance re-executes them once on its next apply_schema. (New _MIGRATIONS
 # entries are tracked separately by version and don't need a bump.)
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 # Fixed advisory-lock key so two processes starting together (API + scheduler) serialize on
 # the full apply_schema path instead of racing CREATE INDEX CONCURRENTLY.
@@ -340,14 +323,11 @@ _CONCURRENT_INDEXES: list[LiteralString | tuple[LiteralString, str]] = [
         "taxon_observed_research",
     ),
     ("DROP INDEX CONCURRENTLY IF EXISTS ix_observations_taxon_observed", "taxon_observed_research"),
-    # Backfill-queue scans (observations_missing_elevation / observations_missing_precip): the
+    # Backfill-queue scans (observations_missing_elevation): the
     # partial predicate matches the WHERE clause so the queue is an index scan over just the
     # pending rows, not a seq scan of the whole table. Keyed on the queue's ORDER BY column.
     "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_observations_elevation_missing ON observations (id) "
     "WHERE elevation_m IS NULL AND quality_grade = 'research' AND NOT COALESCE(obscured, false)",
-    "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_observations_precip_missing ON observations (observed_on) "
-    "WHERE (precip_7d_mm IS NULL OR precip_30d_mm IS NULL) "
-    "AND quality_grade = 'research' AND NOT COALESCE(obscured, false)",
     # PostGIS Phase 0 GIST indexes - one per geom column. On the 1-vCPU box the observations
     # (~1.9M points) and trails (~1M lines) builds are slow even CONCURRENTLY; schedule those
     # into a maintenance window or accept a slow first post-deploy apply_schema.
@@ -811,7 +791,7 @@ _MIGRATIONS: list[tuple[int, LiteralString]] = [
         """
         CREATE EXTENSION IF NOT EXISTS h3;
         DROP TABLE IF EXISTS phenology, regions, observations_scoring;
-        TRUNCATE precip_daily, precipitation, region_satellite, region_places;
+        TRUNCATE precipitation, region_satellite, region_places;
         """,
     ),
     # issue #380: pinning gfs_seamless/era5_seamless on the precip fetches (precip.py) changed
@@ -825,7 +805,7 @@ _MIGRATIONS: list[tuple[int, LiteralString]] = [
     (
         51,
         """
-        TRUNCATE precip_daily, precipitation;
+        TRUNCATE precipitation;
         UPDATE observations SET precip_7d_mm = NULL, precip_30d_mm = NULL
         WHERE precip_7d_mm IS NOT NULL OR precip_30d_mm IS NOT NULL;
         """,
@@ -1070,6 +1050,17 @@ _MIGRATIONS: list[tuple[int, LiteralString]] = [
         $$;
         CREATE OR REPLACE TRIGGER trg_trails_reset_route BEFORE UPDATE OF connects ON trails
             FOR EACH ROW EXECUTE FUNCTION foray_trails_reset_route()
+        """,
+    ),
+    # issue #536: the per-observation historical rain is gone. `backfill_queue` is re-derived from
+    # `observations` on every elevation run, so emptying it loses nothing, and unlike a DELETE of
+    # ~2M rain rows a TRUNCATE is instant and returns the space.
+    (
+        63,
+        """
+        TRUNCATE backfill_queue;
+        DROP TABLE IF EXISTS precip_daily;
+        ALTER TABLE observations DROP COLUMN IF EXISTS precip_7d_mm, DROP COLUMN IF EXISTS precip_30d_mm;
         """,
     ),
 ]

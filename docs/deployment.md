@@ -100,7 +100,7 @@ managed Postgres instance - same image, same DB, spins up, runs, exits.
 
 The complete list (eighteen jobs: observation ingest, the weekly layer refreshes, the daily bulk
 loads for iNaturalist, RIDB, Forest Service trails and roads, OSM trails and burn severity, the
-elevation, rain, fire and forage backfills, and the hourly cache re-check) lives in
+elevation and forage backfills, rain and fire refreshes, and the hourly cache re-check) lives in
 [jobs.md](jobs.md#the-jobs), mirroring `jobs.yaml`; this page only covers how they are deployed.
 
 `window: night` jobs (coverage-wide / heavy) only start inside a 02:00-05:00

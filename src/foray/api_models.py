@@ -145,10 +145,6 @@ class RegionScore(BaseModel):
     # Where the selected months sit in the top genus's local season (issue #301):
     # 'peak' | 'building' | 'past-peak' | 'off'. None when there's no histogram to classify.
     pheno_trend: str | None = None
-    # Antecedent rainfall (issue #226): decoy-excluded mean over the region's precip-enriched
-    # observations (mm over the 7 / 30 days before each was observed). None until enriched.
-    precip_obs_7d_mm: float | None = None
-    precip_obs_30d_mm: float | None = None
     # Recent rainfall at the region cell now (issue #226 Part 2), mm over the trailing 7 / 14 /
     # 30 days. None until the precipitation layer has been refreshed.
     precip_recent_7d_mm: float | None = None

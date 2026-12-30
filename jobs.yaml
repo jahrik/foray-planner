@@ -84,12 +84,6 @@ jobs:
     window: night
     writer: true
 
-  - name: precip-backfill
-    command: backfill-precip
-    interval_hours: 24
-    window: any
-    writer: true
-
   - name: refresh-precip
     command: refresh-precip
     interval_hours: 24

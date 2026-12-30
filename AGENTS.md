@@ -185,7 +185,7 @@ planner), `api/` (FastAPI). Root-level modules are the shared leaves: `config`, 
     `Trail`, `TrailPath`, `Stop`, `TripPlan`); mirrored by `api_models.py`. `RegionScore` carries
     `pheno_trend` (see `trend.py`).
   - `regions.py` - `build_phenology` (materializes `regions` + `phenology`) plus the
-    materialized-table helpers (`region_elevations`, `region_precip_obs`, ...).
+    materialized-table helpers (`region_elevations`, ...).
   - `ranking.py` - `rank_destinations` / `rank_destinations_corridor` (fix months -> rank
     regions). After the phenology rank, multiplicative adjusters fold in fire (`_apply_fire`)
     and trail/camp **access** (`_apply_access`, issue #306): a trailhead within 3 km boosts,
@@ -248,20 +248,18 @@ planner), `api/` (FastAPI). Root-level modules are the shared leaves: `config`, 
 - `src/foray/logging_config.py` - `setup_logging(level)` (env `FORAY_LOG_LEVEL`, default INFO),
   called by both the CLI group callback and `create_app`.
 - `src/foray/cli.py` - Click CLI: `foray ingest | camps | land | dispersed | trails | refresh |
-  revalidate | resync | genera-refresh | backfill-elevation | backfill-precip | refresh-precip |
+  revalidate | resync | genera-refresh | backfill-elevation | refresh-precip |
   backfill-satellite | fire | plan | serve | openapi`. `ingest --all-regions` is what the
   scheduler runs. `backfill-elevation` fills
   `observations.elevation_m` for the backlog (ingest enriches new rows inline via Open-Meteo);
-  destination cards show the region's mean. `backfill-precip` does the same for
-  `observations.precip_7d_mm` / `precip_30d_mm` (antecedent rainfall, issue #226, ERA5 archive);
-  `refresh-precip` rebuilds the recent-rain-per-destination layer from the forecast API.
+  destination cards show the region's mean. `refresh-precip` rebuilds the recent-rain-per-destination layer from the forecast API.
   `fire` refreshes the wildfire perimeters / burn scars / MTBS severity (issue #227).
   `resync --until-done` loops batch after batch until the whole cache is caught up
   (`just resync "--until-done --batch-size 20000"`) - a deliberate one-off catch-up run,
   not the small-batch/hourly default the scheduler uses.
 - `jobs.yaml` (repo root) - the single job manifest (issue #332 PR 2): name, command, interval,
   night/any window, writer flag, for every scheduled job (ingest, layers, dispersed-coverage,
-  genera, revalidate, resync, elevation/precip/forage backfills, refresh-precip, fire). Read by
+  genera, revalidate, resync, elevation/forage backfills, refresh-precip, fire). Read by
   both `foray scheduler` (`src/foray/schedule.py`, the dev-loop replacement for the old
   `scripts/scheduler.sh`) and `infra/ansible/tasks/deploy/systemd_jobs.yml` (generates prod's
   systemd timers) - the two paths sharing one list is what fixed prod silently never running
@@ -545,15 +543,11 @@ just frontend
   during ingest. Existing rows backfill via ON CONFLICT DO UPDATE with COALESCE on next ingest.
   `elevation_m` (issue #36) is filled separately, post-ingest, from Open-Meteo's DEM
   (`ingest.backfill_elevations` / `foray backfill-elevation`) - NULL until looked up.
-  `precip_7d_mm` / `precip_30d_mm` (issue #226) are filled the same way from Open-Meteo's ERA5
-  archive (`ingest.backfill_precip` / `foray backfill-precip`), snapping to the region grid and
-  caching daily values in `precip_daily`; a window still inside ERA5's ~5-7 day lag stays NULL
-  and is retried. Observations dated before ERA5 (1940) are excluded from the pending set - the
-  archive 400s on them and one wedges the whole grid cell; per-cell fetches are span-capped and
-  a per-cell 4xx skips that cell rather than stopping. The `precipitation` layer table holds
-  recent rain per region cell (`ingest.refresh_precipitation` / `foray refresh-precip`, forecast
-  API) - flushed in batches and skips cells refreshed in the last ~20h so a long / restarted run
-  resumes. Informational only, no scoring - same posture as elevation.
+  The `precipitation` layer table holds recent rain (trailing 7 / 14 / 30 days) per region cell
+  (`ingest.refresh_precipitation` / `foray refresh-precip`, Open-Meteo forecast API) - flushed in
+  batches and skips cells refreshed in the last ~20h so a long / restarted run resumes.
+  Informational only, no scoring - same posture as elevation. Rain per observation was removed
+  (issue #536): don't bring back a per-observation weather backfill without a use for it.
 - Targets aren't configured in code - `foray genera-refresh` and `foray ingest-bulk taxa` keep the
   catalog synced, `foray ingest` pulls every in-scope observation and rolls each one's own
   identification up to its genus (and species) by rank, and users pick their targets of any rank in

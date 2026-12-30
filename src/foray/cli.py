@@ -27,7 +27,6 @@ from foray.sources.dispersed import ingest_dispersed, ingest_dispersed_coverage
 from foray.sources.inat import InatQuotaExceeded, iter_taxa
 from foray.sources.ingest import (
     backfill_elevations,
-    backfill_precip,
     ingest,
     ingest_region,
     refresh_precipitation,
@@ -76,7 +75,7 @@ def job_cmd(name: str, writer: bool, command_args: tuple[str, ...]) -> None:
     """Run a scheduled `foray` command through the job wrapper (issue #332): advisory-lock
     overlap guard, a `job_runs` row on completion, healthchecks.io pings, and a `foray alert`
     on failure. Usage: `foray job <name> -- <foray-subcommand> [args...]`, e.g.
-    `foray job fire -- fire` or `foray job precip-backfill -- backfill-precip --no-rebuild`."""
+    `foray job fire -- fire` or `foray job elevation-backfill -- backfill-elevation --no-rebuild`."""
     if not command_args:
         raise click.UsageError("job needs a command to run, e.g. `foray job fire -- fire`")
     exit_code = jobs.run(name, list(command_args), writer=writer)
@@ -361,31 +360,6 @@ def backfill_elevation_dem_cmd(
         jobs.emit_rows(result.filled)
         if not result.ok:
             raise click.ClickException("some tiles failed to fetch or a batch stalled - re-run to finish")
-    finally:
-        con.close()
-
-
-@cli.command("backfill-precip")
-@click.option("--limit", type=int, default=None, help="Cap grid cells enriched this run (default: all pending).")
-@click.option(
-    "--rebuild/--no-rebuild",
-    default=True,
-    help="Rebuild phenology afterward so cards pick up the new region rain means (default).",
-)
-@click.pass_context
-def backfill_precip_cmd(ctx: click.Context, limit: int | None, rebuild: bool) -> None:
-    """Fill in `precip_7d_mm` / `precip_30d_mm` for cached observations that don't have them yet
-    (issue #226), from Open-Meteo's ERA5 archive. Ingest does this automatically for new rows;
-    run this to drain the backlog. A window still inside ERA5's ~5-7 day lag stays NULL and is
-    retried next run."""
-    cfg = ctx.obj["cfg"]
-    con = connect()
-    try:
-        updated = backfill_precip(con, h3_resolution=cfg.h3_resolution, max_cells=limit)
-        click.echo(f"Enriched {updated} observations with antecedent rainfall.")
-        jobs.emit_rows(updated)
-        if updated and rebuild and maybe_rebuild_phenology(con, cfg, updated):
-            click.echo("Rebuilding phenology…")
     finally:
         con.close()
 

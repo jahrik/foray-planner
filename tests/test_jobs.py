@@ -108,7 +108,6 @@ def test_acquire_writer_slot_waits_out_the_writer_cap(con: psycopg.Connection, m
 @pytest.mark.parametrize(
     ("command", "job"),
     [
-        (["backfill-precip", "--limit", "1", "--no-rebuild"], "test-precip-rows"),
         (["backfill-forage", "--limit", "1"], "test-forage-rows"),
         (["refresh-precip"], "test-refresh-precip-rows"),
     ],

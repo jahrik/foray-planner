@@ -59,7 +59,6 @@ beyond the incremental window arrives through the bulk path, below.
 |---|---|
 | `foray backfill-elevation [--limit N] [--rebuild/--no-rebuild]` | Elevation from Open-Meteo's DEM for observations without one. Drains until the free tier rate-limits, then stops. Now mostly a safety net. |
 | `foray backfill-elevation-dem [--dry-run] [--workers N] [--batch-size N] [--sleep S] [--max-cells N]` | Elevation from local Copernicus GLO-90 tiles, so it is not rate-limited. Writes use a bulk `COPY` plus one `UPDATE ... FROM` per batch. `--dry-run` downloads tiles and reports without writing. |
-| `foray backfill-precip [--limit N] [--rebuild/--no-rebuild]` | Rain in the 7 and 30 days before each observation, from the ERA5 archive. A window inside ERA5's 5 to 7 day lag stays empty and is retried. |
 | `foray refresh-precip` | Recent rain (trailing 7, 14, 30 days) for every active destination cell. Skips cells refreshed in the last 20 hours, so a re-run resumes. |
 | `foray backfill-forage [--limit N]` | Recount research-grade fungi records within about 500 m of each trail, or of a trailhead's whole route (`trails.forage_obs`, `trails.route_ids`), stalest first. |
 | `foray backfill-trail-land` | One-time: tag existing trails with the public land they cross. New trails are tagged at ingest. |
@@ -134,7 +133,7 @@ command in the compose `app` container.
 | dev | `just psql "SQL"` | A one-off query in the Postgres container |
 | services | `just db` / `start` / `stop` / `restart` / `clean` / `scheduler` | Compose control: database, app, teardown, rebuild, scheduler profile |
 | data | `just ingest` | `foray ingest --countries` |
-| data | `just genera-refresh`, `fire`, `refresh-precip`, `backfill-precip`, `backfill-forage`, `backfill-trail-land`, `prune-duplicates`, `revalidate` | The command of the same name |
+| data | `just genera-refresh`, `fire`, `refresh-precip`, `backfill-forage`, `backfill-trail-land`, `prune-duplicates`, `revalidate` | The command of the same name |
 | data | `just resync [args]`, `just trails [args]` | Pass options through: `just resync "--until-done --batch-size 20000"` |
 | data | `just bulk-stage SOURCE`, `just bulk-load SOURCE` | `stage-snapshot` and `ingest-bulk` |
 | deps | `just lock`, `just patch` | Re-resolve or upgrade all three lockfiles |

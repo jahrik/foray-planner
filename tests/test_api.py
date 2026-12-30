@@ -1695,7 +1695,7 @@ def test_healthz_backlog_reports_zero_depth_with_no_queue(client: TestClient) ->
     response = client.get("/healthz/backlog")
     assert response.status_code == 200
     body = response.json()
-    assert {row["kind"] for row in body} == {"elevation", "precip"}
+    assert {row["kind"] for row in body} == {"elevation"}
     assert all(row["backlog"] == 0 for row in body)
     assert all(row["drain_rate_per_hour"] is None for row in body)
 
@@ -1713,7 +1713,6 @@ def test_healthz_backlog_reflects_queue_depth_and_drain_rate(client: TestClient,
     by_kind = {row["kind"]: row for row in response.json()}
     assert by_kind["elevation"]["backlog"] == 2
     assert by_kind["elevation"]["drain_rate_per_hour"] == pytest.approx(100.0)
-    assert by_kind["precip"]["backlog"] == 0
 
 
 def test_metrics_returns_prometheus_text_exposition(client: TestClient) -> None:
@@ -1757,7 +1756,6 @@ def test_metrics_reports_backlog_depth_and_drain_rate(client: TestClient, con: p
     body = client.get("/metrics").text
 
     assert 'foray_backlog_depth{kind="elevation"} 2.0' in body
-    assert 'foray_backlog_depth{kind="precip"} 0.0' in body
     assert 'foray_backlog_drain_rate_per_hour{kind="elevation"} 100.0' in body
 
 
@@ -1907,12 +1905,12 @@ def test_trails_limit_is_capped(client: TestClient) -> None:
 
 
 def test_metrics_counts_the_backlog_once_per_ttl(client: TestClient, con: psycopg.Connection) -> None:
-    con.execute("INSERT INTO backfill_queue (kind, obs_id, priority) VALUES ('precip', 1, 5)")
-    assert 'foray_backlog_depth{kind="precip"} 1.0' in client.get("/metrics").text
+    con.execute("INSERT INTO backfill_queue (kind, obs_id, priority) VALUES ('elevation', 1, 5)")
+    assert 'foray_backlog_depth{kind="elevation"} 1.0' in client.get("/metrics").text
 
-    con.execute("INSERT INTO backfill_queue (kind, obs_id, priority) VALUES ('precip', 2, 5)")
+    con.execute("INSERT INTO backfill_queue (kind, obs_id, priority) VALUES ('elevation', 2, 5)")
 
-    assert 'foray_backlog_depth{kind="precip"} 1.0' in client.get("/metrics").text
+    assert 'foray_backlog_depth{kind="elevation"} 1.0' in client.get("/metrics").text
 
 
 def test_observation_photos_includes_the_corners_of_the_cell(client: TestClient, con: psycopg.Connection) -> None:
@@ -1952,4 +1950,4 @@ def test_metrics_waits_out_the_ttl_after_a_timed_out_count(client: TestClient, m
 
     assert first.status_code == second.status_code == 200
     assert "foray_backlog_depth{" not in second.text
-    assert sorted(calls) == ["elevation", "precip"]  # one attempt per kind, not one per scrape
+    assert calls == ["elevation"]  # one attempt, not one per scrape

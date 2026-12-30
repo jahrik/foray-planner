@@ -2,7 +2,7 @@
 
 ``rank_destinations`` / ``rank_destinations_corridor`` (``foray.scoring.ranking``) each run
 three SQL scans over ``phenology`` (candidate totals, the target-month window, and a monthly
-histogram) plus ``region_elevations`` / ``region_precip_obs`` / ``region_precip`` /
+histogram) plus ``region_elevations`` / ``region_precip`` /
 ``recent_counts`` / ``_apply_fire`` (``queries.fire_near``) / ``_apply_access``
 (``queries.region_access`` - a batched trailhead/campsite KNN). None of that changes between
 requests unless ``phenology`` is rebuilt (``scoring.regions.build_phenology``, invoked directly

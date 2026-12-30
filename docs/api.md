@@ -199,7 +199,6 @@ optional, see above). Returns an array of regions, best first:
 | `recent_count` | Records inside the trailing `recent_weeks` window. |
 | `pheno_trend` | `peak`, `building`, `past-peak`, `off` or `null`: where the chosen months sit in the top genus's local season. Informational; not part of the score. |
 | `elevation_m` | Mean ground elevation of the region's observations, metres (`null` until enriched). |
-| `precip_obs_7d_mm`, `precip_obs_30d_mm` | Mean rainfall in the 7 / 30 days before the region's observations were made. |
 | `precip_recent_7d_mm`, `precip_recent_14d_mm`, `precip_recent_30d_mm` | Rain that fell at the cell recently. |
 | `fire_nearby[]` | Active fires and recent burn scars near the cell (`name`, `status`, `distance_km`, `incident_url`, `dominant_severity`, ...). |
 | `trailhead_km`, `camp_km`, `camp_is_free` | Distance to the nearest cached trailhead and campground; `null` means none cached within 45 km (unknown, not "none exists"). |
@@ -380,7 +379,7 @@ public request for `/metrics` (only the on-host metrics collector may scrape it)
 |---|---|
 | `GET /healthz` | Liveness only. No database round trip, so a Postgres blip does not get the container killed. Returns `{"status": "ok"}`. |
 | `GET /healthz/data` | Freshness. One entry per data layer (`observations`, `land`, `trails`, `dispersed`, `camps` when `RIDB_API_KEY` is set, `fire`, `precip`, and a `bulk-stage:<source>` entry per staged bulk source when object storage is configured) with `last_success`, `interval_hours`, `stale` and `blocking`. A layer's `last_success` is the newer of its newest ingest-log entry and its job's newest successful run. `503` when any **blocking** layer is older than its interval times `FORAY_OBSERVABILITY__DATA_FRESHNESS_MULTIPLIER` (default 2). |
-| `GET /healthz/backlog` | Queue depth and drain rate for the elevation and precipitation backfills. Informational; never `503`. |
+| `GET /healthz/backlog` | Queue depth and drain rate for the elevation backfill. Informational; never `503`. |
 | `GET /metrics` | Prometheus text exposition: job run counts, durations, rows and rate-limit hits by job; backfill depth and drain rate; layer age and staleness. Queried from Postgres on every scrape. |
 
 What they are for, and how production wires them to alerts, is in [jobs.md](jobs.md#observability).

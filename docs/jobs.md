@@ -47,7 +47,6 @@ Each entry:
 | `resync` | `resync --batch-size 2000` | 1 h | any | A rolling re-check of the whole observation cache against iNaturalist, oldest first; rows still missing a `species_id` go ahead of the rest |
 | `elevation-backfill` | `backfill-elevation --limit 20000 --no-rebuild` | 1 h | any | Elevation via Open-Meteo; now a safety net for rows the DEM job cannot reach |
 | `elevation-backfill-dem` | `backfill-elevation-dem` | 24 h | night | Elevation from local Copernicus GLO-90 tiles; the fast steady-state path |
-| `precip-backfill` | `backfill-precip` | 24 h | any | Antecedent rain (7 and 30 days before each observation), from ERA5 |
 | `refresh-precip` | `refresh-precip` | 24 h | any | Recent rain for every active destination cell |
 | `fire` | `fire` | 24 h | any | Active wildfire perimeters (replace semantics) and recent burn scars |
 | `forage-backfill` | `backfill-forage --limit 20000` | 6 h | any | Per-trail count of fungi records near the line, or along a trailhead's route (`trails.forage_obs`) |
@@ -143,7 +142,7 @@ monitor can poll them. Full response shapes are in [api.md](api.md#health-and-me
 |---|---|
 | `GET /healthz` | Can the process answer? No database round trip, so a Postgres blip does not get the container killed. This is what the Docker `HEALTHCHECK` polls. |
 | `GET /healthz/data` | Is each layer fresh? `503` if any *blocking* layer's last success is older than its interval times `FORAY_OBSERVABILITY__DATA_FRESHNESS_MULTIPLIER` (default 2). |
-| `GET /healthz/backlog` | How much elevation and rain backfill is outstanding, and how fast is it draining? Never fails. |
+| `GET /healthz/backlog` | How much elevation backfill is outstanding, and how fast is it draining? Never fails. |
 | `GET /metrics` | Prometheus text exposition of the same data. |
 
 `/healthz/data` takes a layer's last success as the **newer of** its newest `ingest_log` entry and its
@@ -179,8 +178,8 @@ restart):
 | `foray_job_runs_total{job,status}` | counter | `job_runs` rows by outcome |
 | `foray_job_http_429_total{job}` | counter | Rate-limit responses recorded for a job (currently always 0: no source wires its retries into the column yet) |
 | `foray_job_last_duration_seconds{job}` | gauge | Duration of the most recent successful run |
-| `foray_job_last_rows{job}` | gauge | Rows processed by the most recent successful run (only jobs that report it: `ingest`, `revalidate`, `resync`, `genera-refresh` and the elevation, rain and forage jobs) |
-| `foray_backlog_depth{kind}` | gauge | Outstanding `backfill_queue` rows (`elevation`, `precip`), counted at most every 15 minutes |
+| `foray_job_last_rows{job}` | gauge | Rows processed by the most recent successful run (only jobs that report it: `ingest`, `revalidate`, `resync`, `genera-refresh` and the elevation and forage jobs) |
+| `foray_backlog_depth{kind}` | gauge | Outstanding `backfill_queue` rows (`elevation`), counted at most every 15 minutes |
 | `foray_backlog_drain_rate_per_hour{kind}` | gauge | Rows per hour averaged over the last five successful runs |
 | `foray_layer_age_seconds{layer}` | gauge | Seconds since a layer's last success |
 | `foray_layer_stale{layer}` | gauge | 1 if past interval x multiplier |
@@ -211,7 +210,7 @@ Run a job exactly as the scheduler would, with its guards and bookkeeping:
 
 ```bash
 uv run foray job fire -- fire
-uv run foray job precip-backfill --writer -- backfill-precip --no-rebuild
+uv run foray job elevation-backfill --writer -- backfill-elevation --no-rebuild
 ```
 
 Or run the bare command (no lock, no `job_runs` row), which is what most `just` recipes do:

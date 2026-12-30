@@ -45,9 +45,6 @@ class RegionScore:
     # 'peak' | 'building' | 'past-peak' | 'off'. None when there's no histogram to
     # classify. Informational only - not an input to ``score``. See scoring/trend.py.
     pheno_trend: str | None = None
-    # Antecedent-rainfall means over the region's enriched observations (issue #226), mm.
-    precip_obs_7d_mm: float | None = None
-    precip_obs_30d_mm: float | None = None
     # Recent rainfall at the region cell right now, from the precipitation layer (issue #226
     # Part 2), mm over the trailing 7 / 14 / 30 days. None until the layer has been refreshed.
     precip_recent_7d_mm: float | None = None
