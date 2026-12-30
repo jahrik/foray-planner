@@ -198,20 +198,6 @@
         - foray
         - "foray:deploy"
 
-    # Independent of observability.yml (different credential - the Grafana API needs a
-    # service-account token, not the Mimir remote_write token) - order doesn't matter relative
-    # to it, kept after for readability.
-    - name: Include Grafana dashboard-as-code tasks
-      ansible.builtin.include_tasks:
-        file: tasks/deploy/grafana_dashboard.yml
-        apply:
-          tags:
-            - foray
-            - "foray:deploy"
-      tags:
-        - foray
-        - "foray:deploy"
-
     # Tagged foray:deploy as well as foray:cron so CD (which runs --tags foray:deploy)
     # re-renders the job units on every deploy - otherwise a jobs.yaml change only reaches the
     # droplet on a manual `just ansible cron` run. Tag kept as `foray:cron` (not renamed to
@@ -242,6 +228,28 @@
       tags:
         - foray
         - "foray:cron"
+        - "foray:deploy"
+
+    # Keep this last (a Grafana API 503 here once left every job timer stopped): it calls an
+    # outside service, so anything after it is skipped when that service is down. Handlers are
+    # flushed first for the same reason - a failed play never runs the ones still pending.
+    # Independent of observability.yml - the Grafana API needs a service-account token, not the
+    # Mimir remote_write token.
+    - name: Run pending handlers before calling Grafana
+      ansible.builtin.meta: flush_handlers
+      tags:
+        - foray
+        - "foray:deploy"
+
+    - name: Include Grafana dashboard-as-code tasks
+      ansible.builtin.include_tasks:
+        file: tasks/deploy/grafana_dashboard.yml
+        apply:
+          tags:
+            - foray
+            - "foray:deploy"
+      tags:
+        - foray
         - "foray:deploy"
 
     - name: Include one-off genus catalog refresh task
