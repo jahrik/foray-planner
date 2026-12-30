@@ -418,11 +418,13 @@ progress::-moz-progress-bar {
    .contour-rule) lay out as direct children of #dock, above #panel. sheet.ts promotes it to a
    real fixed, draggable element at the mobile breakpoint (issue #229) and moves #panel inside
    it. */
-#sheet {
+#sheet,
+#sheet-scroll {
   display: contents;
 }
 .sheet-handle,
-.sheet-summary {
+.sheet-summary,
+.legend-toggle {
   display: none;
 }
 
@@ -518,6 +520,8 @@ main {
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  overflow-y: auto; /* max-height is set on open (ui/pill.ts) */
+  overscroll-behavior: contain;
 }
 .pill-popover[hidden] {
   display: none;
@@ -1474,8 +1478,18 @@ table.cal .heat {
   .pills {
     overflow: visible;
   }
+  /* No stacking context here, so the sheet's z-index can rise above Leaflet's controls (1000).
+     The search bar + pills then need their own, above the sheet so popovers cover it. */
+  .rail {
+    z-index: auto;
+  }
+  .map-shell {
+    position: relative;
+    z-index: 1150;
+  }
+  /* Stacked above the Leaflet zoom + attribution controls, which share this corner. */
   .map-fab {
-    bottom: calc(18dvh + 8px);
+    bottom: calc(18dvh + 108px);
   }
   .leaflet-bottom.leaflet-right {
     margin-bottom: 0;
@@ -1486,12 +1500,34 @@ table.cal .heat {
     border: none;
     border-radius: 0;
   }
-  /* Float the legend just above the collapsed sheet's peek instead of below it (off-screen). */
+  /* The legend is closed by default on a phone - its button sits just above the collapsed
+     sheet's peek, and the legend opens above the button. */
+  body[data-sheet="on"] #legend-toggle {
+    display: inline-flex;
+    align-items: center;
+    position: absolute;
+    left: 12px;
+    bottom: calc(18dvh + 8px);
+    min-height: 40px;
+    padding: 0 14px;
+    z-index: 900;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  }
+  body[data-sheet="on"] #legend:not(.open) {
+    display: none;
+  }
   body[data-sheet="on"] #legend {
+    max-height: 30dvh;
     position: absolute;
     left: 0;
-    right: 0;
-    bottom: calc(18dvh + 22px);
+    right: 56px; /* clear of the zoom + refresh column */
+    bottom: calc(18dvh + 56px);
     padding-left: 10px; /* reset the desktop dock-clearance indent */
     z-index: 900;
     border-top: none;
@@ -1506,6 +1542,7 @@ table.cal .heat {
     right: 0;
     top: 0;
     height: 100dvh;
+    box-sizing: border-box; /* sheet.ts pads the bottom by the current top offset */
     z-index: 1100; /* above Leaflet panes/controls (<=1000); #load-bar (2000) stays on top */
     display: flex;
     flex-direction: column;
@@ -1547,16 +1584,20 @@ table.cal .heat {
   body[data-sheet="on"] .contour-rule {
     display: none;
   }
-  body[data-sheet="on"] #panel {
+  body[data-sheet="on"] #sheet-scroll {
+    display: block;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    touch-action: pan-y;
+    overscroll-behavior: contain;
+  }
+  body[data-sheet="on"] #panel {
     margin: 0;
     padding: 4px 14px 28px;
     border: none;
     border-radius: 0;
-    touch-action: pan-y;
-    overscroll-behavior: contain;
+    overflow: visible;
   }
   /* The mobile sheet is a full-height element translated below the fold, so a bar at its bottom
      edge is off-screen. Pin the route-bar to the viewport instead, above the sheet (z 1100). */
@@ -1597,11 +1638,28 @@ table.cal .heat {
   .months button,
   .radius-presets button,
   .toggle-btn span,
-  .pill {
+  .pill,
+  .rank-tab,
+  .card-action,
+  .plan-export button,
+  .show-more,
+  .details-back {
     min-height: 40px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+  a.chip,
+  button.chip {
+    min-height: 32px;
+    line-height: 26px;
+  }
+  .details-back[hidden] {
+    display: none;
+  }
+  .leaflet-container .leaflet-control-attribution .attrib-toggle {
+    min-width: 32px;
+    min-height: 32px;
   }
 }
 

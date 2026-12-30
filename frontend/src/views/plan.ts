@@ -13,7 +13,7 @@ import {
   type RoutePoint,
 } from "../map/directions";
 import { focusRegion } from "../map/layers";
-import { dockOffsetPx, focusOnMap } from "../map/sheet";
+import { dockOffsetPx, focusOnMap, snapTo } from "../map/sheet";
 import { addMarker } from "../map/destinations";
 import { clearMarkers, map, setPlanRoute, HOME_DOT_STYLE, PLAN_STOP } from "../map/map";
 import { circleStyle } from "../map/markers";
@@ -70,6 +70,7 @@ export async function runPlan({ reuseCache = false }: { reuseCache?: boolean } =
   }
   state.planTrip = trip;
   renderPlan(trip);
+  snapTo("full"); // no-op on desktop; the form leaves too little room for results at half
 }
 
 function renderPlan(trip: TripPlan): void {
