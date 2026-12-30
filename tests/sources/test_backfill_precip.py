@@ -289,3 +289,23 @@ def test_capped_top_up_fetches_one_stretch_per_cell(con: psycopg.Connection, mon
 
     assert ingest.backfill_precip(con, h3_resolution=CELL, max_cells=1) == 1
     assert len(calls) == 1
+
+
+def test_a_rate_limit_ends_the_whole_run(con: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    observed = dt.date(2024, 6, 1)
+    _seed_obs(
+        con,
+        [(1, GENUS, LAT, LNG, observed, 6, False), (2, GENUS, LAT + 1.0, LNG + 1.0, observed, 6, False)],
+    )
+    calls: list[float] = []
+
+    def fake_archive(
+        clat: float, clng: float, start: dt.date, end: dt.date, *, client: object = None
+    ) -> dict[dt.date, float | None]:
+        calls.append(clat)
+        raise httpx.HTTPStatusError("slow", request=httpx.Request("GET", "http://x"), response=httpx.Response(429))
+
+    monkeypatch.setattr(precip, "fetch_archive_precip", fake_archive)
+
+    assert ingest.backfill_precip(con, h3_resolution=CELL) == 0
+    assert len(calls) == 1  # the second cell is not requested

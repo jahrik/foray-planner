@@ -65,7 +65,7 @@ class ForayCollector(Collector):
     """Built per scrape (`api/routes/health.py`) against a fresh `CollectorRegistry`, so anything
     that must outlive a scrape is passed in: ``depths`` is the app's backlog-count cache."""
 
-    def __init__(self, cfg: Settings, pool: ConnectionPool, depths: dict[str, tuple[float, int]]) -> None:
+    def __init__(self, cfg: Settings, pool: ConnectionPool, depths: dict[str, tuple[float, int | None]]) -> None:
         self._cfg = cfg
         self._pool = pool
         self._depths = depths
@@ -123,8 +123,9 @@ class ForayCollector(Collector):
         yield last_rows
 
     def _backlog_depth(self, conn: psycopg.Connection, kind: str) -> int | None:
-        """The queue depth for ``kind``, counted at most once per ``_BACKLOG_DEPTH_TTL_SECONDS``.
-        ``None`` if it has never been counted within the statement timeout."""
+        """The queue depth for ``kind``, counted at most once per ``_BACKLOG_DEPTH_TTL_SECONDS``,
+        whether or not the count succeeds. ``None`` if it has never finished within the statement
+        timeout."""
         counted = self._depths.get(kind)
         if counted and time.monotonic() - counted[0] < _BACKLOG_DEPTH_TTL_SECONDS:
             return counted[1]
@@ -132,7 +133,7 @@ class ForayCollector(Collector):
             depth = backfill_queue_depth(conn, kind)
         except psycopg.errors.QueryCanceled:
             logger.warning("metrics: %s backlog count timed out", kind)
-            return counted[1] if counted else None
+            depth = counted[1] if counted else None
         self._depths[kind] = (time.monotonic(), depth)
         return depth
 
