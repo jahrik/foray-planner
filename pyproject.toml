@@ -48,7 +48,7 @@ dependencies = [
     "duckdb>=2.0.0,<3.0",
     # issue #359: the standard bulk-snapshot format (write_snapshot_parquet/read_snapshot_parquet
     # in foray.spaces) is Parquet, streamed via pyarrow.parquet.ParquetWriter/ParquetFile.
-    "pyarrow>=26.0.0,<27.0",
+    "pyarrow>=26.0.1,<27.0",
     # usfs_trails.py's trail_geometry column: WKB bytes in the Parquet snapshot (compact, no
     # per-row JSON re-parse) round-tripped to/from the GeoJSON text the trails table's
     # ST_GeomFromGeoJSON trigger expects (see cache.upsert_trails).
