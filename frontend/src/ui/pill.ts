@@ -72,6 +72,13 @@ export function createPill(options: CreatePillOptions): Pill {
     if (options.onToggle && !popover) button.setAttribute("aria-pressed", String(on));
   };
 
+  // Cap to the room below the pill so a tall menu (Layers) scrolls instead of running off-screen.
+  const fitHeight = (): void => {
+    if (!popover || popover.hidden) return;
+    const room = window.innerHeight - popover.getBoundingClientRect().top - 8;
+    popover.style.maxHeight = `${Math.max(120, room)}px`;
+  };
+
   const setOpen = (next: boolean): void => {
     if (!popover) return;
     popover.hidden = !next;
@@ -87,9 +94,7 @@ export function createPill(options: CreatePillOptions): Pill {
         popover.style.left = "auto";
         popover.style.right = "0";
       }
-      // Cap to the room below the pill so a tall menu (Layers) scrolls instead of running off-screen.
-      const room = window.innerHeight - popover.getBoundingClientRect().top - 8;
-      popover.style.maxHeight = `${Math.max(120, room)}px`;
+      fitHeight();
       document.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: wrap }));
     }
   };
@@ -113,6 +118,7 @@ export function createPill(options: CreatePillOptions): Pill {
         setOpen(false);
       }
     });
+    window.addEventListener("resize", fitHeight); // rotation / address bar while open
     document.addEventListener("click", () => setOpen(false));
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") setOpen(false);

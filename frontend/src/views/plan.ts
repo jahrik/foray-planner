@@ -65,9 +65,11 @@ export async function runPlan({ reuseCache = false }: { reuseCache?: boolean } =
       },
     });
   } catch (error) {
-    setStatus(errorDetail(error));
+    if (state.view === "plan") setStatus(errorDetail(error));
     return;
   }
+  // "Back to results" while the request was in flight - don't paint over the list or move the sheet.
+  if (state.view !== "plan") return;
   state.planTrip = trip;
   renderPlan(trip);
   snapTo("full"); // no-op on desktop; the form leaves too little room for results at half

@@ -1255,6 +1255,10 @@ a.chip:hover {
   color: var(--on-accent);
   font-weight: 600;
 }
+/* In flow, not floating: the popover scrolls (and so clips) its overflow. */
+#taxa-field .loc-suggestions {
+  position: static;
+}
 /* The rank tag after a taxon's name in the suggestion list and on a picked chip. */
 .taxon-rank {
   margin-left: 6px;
@@ -1643,7 +1647,8 @@ table.cal .heat {
   .card-action,
   .plan-export button,
   .show-more,
-  .details-back {
+  .details-back,
+  .rank-chips button {
     min-height: 40px;
     display: inline-flex;
     align-items: center;
@@ -1653,6 +1658,13 @@ table.cal .heat {
   button.chip {
     min-height: 32px;
     line-height: 26px;
+  }
+  .chip.removable {
+    min-height: 40px;
+  }
+  .chip.removable button {
+    min-width: 32px;
+    min-height: 40px;
   }
   .details-back[hidden] {
     display: none;
