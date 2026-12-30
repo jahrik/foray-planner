@@ -23,6 +23,7 @@ const MOBILE_MQ = "(max-width: 780px)";
 let sheetEl: HTMLElement;
 let handleEl: HTMLButtonElement;
 let panelEl: HTMLElement;
+let scrollEl: HTMLElement;
 let mainEl: HTMLElement;
 
 let enabled = false;
@@ -130,6 +131,9 @@ export function focusOnMap(lat: number, lng: number, zoom: number): void {
 function setTop(top: number): void {
   renderedTop = top;
   sheetEl.style.transform = `translateY(${top}px)`;
+  // The sheet is a full-viewport-height box pushed down by `top`, so pad its bottom by the same
+  // amount - otherwise the scroll region ends below the screen and its tail is unreachable (#531).
+  sheetEl.style.paddingBottom = `${top}px`;
 }
 
 const atIndex = (index: number): Detent => ORDER[Math.max(0, Math.min(ORDER.length - 1, index))] as Detent;
@@ -157,7 +161,7 @@ function onPointerDown(event: PointerEvent): void {
   if (event.pointerType === "mouse" && event.button !== 0) return;
   didDrag = false;
   const fromHeader = (event.target as HTMLElement).closest("#sheet-handle, .dock-status, #sheet-summary");
-  if (!fromHeader && panelEl.scrollTop > 0) return; // scrolled list keeps the drag
+  if (!fromHeader && scrollEl.scrollTop > 0) return; // scrolled list keeps the drag
   armed = fromHeader ? "header" : "panel";
   startPointerY = lastPointerY = event.clientY;
   startTop = renderedTop;
@@ -219,7 +223,7 @@ function onPopstate(): void {
 function enable(): void {
   if (enabled) return;
   enabled = true;
-  if (panelEl.parentElement !== sheetEl) sheetEl.appendChild(panelEl);
+  if (panelEl.parentElement !== scrollEl) scrollEl.appendChild(panelEl);
   document.body.dataset.sheet = "on";
   current = "collapsed";
   sheetEl.dataset.detent = "collapsed";
@@ -238,6 +242,7 @@ function disable(): void {
   enabled = false;
   delete document.body.dataset.sheet;
   sheetEl.style.transform = "";
+  sheetEl.style.paddingBottom = "";
   sheetEl.style.transition = "";
   // Back to the desktop dock, before #route-bar so the column order (panel, route-bar) holds
   // after a mobile <-> desktop resize cycle.
@@ -257,6 +262,7 @@ export function initSheet(): void {
   sheetEl = qs("#sheet");
   handleEl = qs<HTMLButtonElement>("#sheet-handle");
   panelEl = qs("#panel");
+  scrollEl = qs("#sheet-scroll");
   // #panel's desktop home is the slide-out dock (issue #297); enable() moves it into #sheet
   // for the mobile bottom sheet and disable() moves it back here.
   mainEl = qs("#dock");

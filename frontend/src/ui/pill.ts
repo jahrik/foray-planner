@@ -87,6 +87,9 @@ export function createPill(options: CreatePillOptions): Pill {
         popover.style.left = "auto";
         popover.style.right = "0";
       }
+      // Cap to the room below the pill so a tall menu (Layers) scrolls instead of running off-screen.
+      const room = window.innerHeight - popover.getBoundingClientRect().top - 8;
+      popover.style.maxHeight = `${Math.max(120, room)}px`;
       document.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: wrap }));
     }
   };

@@ -190,7 +190,8 @@ imagery and Satellite basemap start off.
 
 **Legend.** `renderLegend()` rebuilds a document element below the map from what is actually
 showing: always the destination markers and precise-pin entry; fire, land, walk-in road and the
-selected trail's foraging tier only when those are on.
+selected trail's foraging tier only when those are on. On phones it is closed until the **Legend**
+button opens it.
 
 **Attribution** is assembled in `map.ts` and follows each provider's own wording; see
 [data-sources.md](data-sources.md#licences-and-attribution). Update it when a layer is added.
@@ -290,6 +291,13 @@ three detents (collapsed, half, full) driven by Pointer Events and a hand-rolled
 velocity (`map/sheet.ts`). While the sheet is open past collapsed it owns one history entry, so the
 browser or Android Back collapses it instead of leaving the page. A tap on the map first collapses
 an open sheet and is swallowed; only a tap on an already-collapsed sheet sets the location.
+The sheet is a full-height box translated down, so `sheet.ts` pads its bottom by the same offset to
+keep the scroll region on screen. `#sheet-scroll` is that region: it holds the plan form and
+`#panel`, so the form scrolls away with its results, and a finished plan raises the sheet to full.
+`.rail` has no stacking context at this width (the sheet must sit above Leaflet's controls), pill
+popovers cap their height to the room below them, and buttons, tabs and chips get larger tap
+targets.
+
 Above 780 px `#sheet` is `display: contents` and the results live in a slide-out dock.
 
 ## Conventions

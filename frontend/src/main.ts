@@ -66,6 +66,15 @@ function setPlanMode(on: boolean): void {
   refreshCurrentView();
 }
 
+// Phone-only (CSS hides the button on desktop): the legend starts closed to leave the map clear.
+function initLegendToggle(): void {
+  const toggle = qs<HTMLButtonElement>("#legend-toggle");
+  toggle.onclick = () => {
+    const open = qs("#legend").classList.toggle("open");
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+}
+
 function initPlanNav(): void {
   qs<HTMLButtonElement>("#plan-back").onclick = () => setPlanMode(false);
 }
@@ -170,6 +179,7 @@ async function main(): Promise<void> {
   loadLand();
   loadFire();
   initPlanNav();
+  initLegendToggle();
   initRadiusPresets();
   initSort();
   // "Plan a route" on the shortlist action bar enters the Plan mode; runPlan() reads the
