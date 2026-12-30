@@ -15,14 +15,16 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any, Literal, LiteralString, cast
 
+import h3
 import psycopg
 
 from foray.cache import Targets, region_precip
 from foray.cache.taxa import as_targets
-from foray.geo import bbox_around, haversine_km
+from foray.geo import bbox_around, cell_radius_km, grid_cell, grid_cell_center, haversine_km
 from foray.scoring._sql import (
     ACCESS_SEARCH_KM,
     BINNED,
+    BINNED_WITHIN,
     CENTER_LAT,
     CENTER_LNG,
     GEOG_POINT,
@@ -318,19 +320,6 @@ def trails_near(
     # alongside the sparse trailhead nodes - issue #306 C1).
     kinds = [part.strip() for part in kind.split(",") if part.strip()] if kind else None
     kind_filter: LiteralString = "AND t.kind = ANY(%s)" if kinds else ""
-    if with_camp_distance:
-        camp_select: LiteralString = "camp.d / 1000.0 AS camp_km"
-        camp_join: LiteralString = """
-        LEFT JOIN LATERAL (
-            SELECT ST_Distance(c.geom, t.geom) AS d
-            FROM campsites c
-            WHERE c.geom IS NOT NULL
-            ORDER BY c.geom <-> t.geom
-            LIMIT 1
-        ) camp ON true"""
-    else:
-        camp_select = "NULL::double precision AS camp_km"
-        camp_join = ""
     # A trailhead row's "prominence" comes from the trail it leads to (its ``connects`` list); a
     # path/route row's from itself. ``lead`` carries the best connected trail's length + whether
     # any is a route so ``relevance`` / ``longest`` can rank on it - only joined when sorting on it.
@@ -398,12 +387,12 @@ def trails_near(
         SELECT t.id, t.name, t.kind, t.source, t.url, t.center_lat, t.center_lng, {geojson_select} AS geojson,
                t.length_km, t.attrs,
                ST_Distance(t.geom, pt.g) / 1000.0 AS dist_km,
-               {camp_select},
+               NULL::double precision AS camp_km,
                {lead_select},
                {obs_select} AS obs_n,
                t.forage_obs,
                t.land_agency, t.land_unit
-        FROM trails t{geom_join}, pt{camp_join}{lead_join}{obs_join}
+        FROM trails t{geom_join}, pt{lead_join}{obs_join}
         WHERE t.geom IS NOT NULL AND ST_DWithin(t.geom, pt.g, %s) {kind_filter}
         {order_limit}
         """
@@ -474,7 +463,7 @@ def trails_near(
         _base_trail(
             row,
             distance_km=row[10],
-            camp_distance_km=row[11],
+            camp_distance_km=None,
             forage_obs=row[15],
             land_agency=row[16],
             land_unit=row[17],
@@ -482,9 +471,37 @@ def trails_near(
         for row in candidates
     ]
     result = trails[:limit] if limit is not None else trails
+    if with_camp_distance:
+        result = _with_camp_distance(con, result)
     # The live count is for a card-sized list; the map's circle layer asks for hundreds of rows
     # it only draws as pins, and counting those is what the statement timeout was written for.
     return with_live_forage(con, result) if limit is not None and limit <= _LIVE_FORAGE_MAX_ROWS else result
+
+
+_CAMP_DISTANCE_SQL: LiteralString = """
+    SELECT t.id, camp.d / 1000.0
+    FROM trails t
+    LEFT JOIN LATERAL (
+        SELECT ST_Distance(c.geom, t.geom) AS d
+        FROM campsites c
+        WHERE c.geom IS NOT NULL
+        ORDER BY c.geom <-> t.geom
+        LIMIT 1
+    ) camp ON true
+    WHERE t.id = ANY(%s)
+"""
+
+
+def _with_camp_distance(con: psycopg.Connection, trails: list[Trail]) -> list[Trail]:
+    """``trails`` with the distance to each one's nearest cached campsite. Looked up only for the
+    rows being returned: nothing sorts or filters on it, and a relevance sort reads ~500."""
+    if not trails:
+        return trails
+    found = dict(con.execute(_CAMP_DISTANCE_SQL, [[trail.id for trail in trails]]).fetchall())
+    return [
+        replace(trail, camp_distance_km=None if (km := found.get(trail.id)) is None else round(km, 1))
+        for trail in trails
+    ]
 
 
 _LIVE_FORAGE_MAX_ROWS = 50  # rows per call that get a live count; larger lists wait for the backfill
@@ -1099,7 +1116,12 @@ def recent_observations(
     """
     time_filter, time_params = _time_window(months, weeks)
     target_sql, target_params = target_filter(as_targets(con, taxon_ids), "o.taxon_id", "o.species_id")
-    binned = BINNED.format(resolution=h3_resolution)
+    if not h3.is_valid_cell(region_id):
+        return [], False
+    center_lat, center_lng = grid_cell_center(region_id)
+    # 1% margin: cell edges are not exactly the arcs PostGIS measures along.
+    reach_m = cell_radius_km(region_id) * 1010.0
+    binned = BINNED.format(resolution=h3_resolution) + BINNED_WITHIN
     rows = con.execute(
         cast(
             LiteralString,
@@ -1111,7 +1133,7 @@ def recent_observations(
             LIMIT %s OFFSET %s
             """,
         ),
-        [region_id, *target_params, *time_params, limit + 1, offset],
+        [center_lng, center_lat, reach_m, region_id, *target_params, *time_params, limit + 1, offset],
     ).fetchall()
     has_more = len(rows) > limit
     rows = rows[:limit]
@@ -1156,7 +1178,11 @@ def alerts(
         if targets.species_ids and not targets.covers_all
         else ("taxon_id", [])
     )
-    binned = BINNED.format(resolution=h3_resolution)
+    # Widened by two cell radii so a cell at the edge is still read whole.
+    home_cell = grid_cell(home_lat, home_lng, h3_resolution).cell_id
+    reach_m = (radius_km + 2 * cell_radius_km(home_cell) * 1.2) * 1000.0
+    near_params = [home_lng, home_lat, reach_m]
+    binned = BINNED.format(resolution=h3_resolution) + BINNED_WITHIN
     # Centers computed once per region_id across every matching taxon (not per region+taxon
     # below) - a region with several target species shouldn't get a decoy-shifted center just
     # because one of those species' rows here happen to be entirely obscured while another's
@@ -1173,7 +1199,7 @@ def alerts(
                 GROUP BY region_id
                 """,
             ),
-            [cutoff, *target_params],
+            [*near_params, cutoff, *target_params],
         ).fetchall()
     }
     rows = con.execute(
@@ -1191,7 +1217,7 @@ def alerts(
             GROUP BY region_id, group_id
             """,
         ),
-        [*group_params, cutoff, *target_params],
+        [*group_params, *near_params, cutoff, *target_params],
     ).fetchall()
     genera = genus_name_map(con, {row[1] for row in rows})
 

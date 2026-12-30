@@ -254,7 +254,7 @@ def get_trails(
     lng: float | None = Query(None),
     radius_km: float = Query(40.0),
     kind: str | None = Query(None),
-    limit: int | None = Query(None, gt=0),
+    limit: int = Query(500, gt=0, le=500),
     sort: scoring.TrailSort = "nearest",
     significant_only: bool = False,
     distinct_names: bool = True,

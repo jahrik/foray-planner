@@ -19,7 +19,7 @@ repo-root `jobs.yaml`).
 | `foray_basemap_url` | Vector basemap archive URL (from `FORAY_BASEMAP_URL` env, else the computed CDN URL once the Spaces key is set, else empty = no base layer) |
 | `foray_basemap_space_name` / `foray_basemap_object_key` / `foray_basemap_bbox` | Space name, archive key, and CONUS bbox for the PMTiles archive |
 | `foray_terrain_url` | Terrarium DEM tile URL template for hillshade + contours (from `FORAY_TERRAIN_URL` env, else AWS Open Data's `elevation-tiles-prod`) |
-| `foray_pg_log_min_duration_ms` / `foray_pg_jit` / `foray_pg_max_parallel_workers_per_gather` / `foray_pg_work_mem_kb` / `foray_pg_shared_buffers_percentage` | Cluster-config tuning knobs (issue #333), applied every `foray:provision` |
+| `foray_pg_log_min_duration_ms` / `foray_pg_jit` / `foray_pg_max_parallel_workers_per_gather` / `foray_pg_work_mem_mb` / `foray_pg_shared_buffers_percentage` | Cluster-config tuning knobs (issue #333), applied every `foray:provision` |
 | `foray_pgbouncer_api_pool_size` / `foray_pgbouncer_cron_pool_size` | Managed PgBouncer pool sizes (issue #333), created every `foray:provision` |
 | `foray_grafana_cloud_remote_write_url` / `_username` / `_api_token` | Grafana Cloud push-metrics credentials (issue #338 PR 2, from `GRAFANA_CLOUD_REMOTE_WRITE_URL` / `_USERNAME` / `_API_TOKEN` env). Unset skips the whole node_exporter/postgres_exporter/Alloy stack (`tasks/deploy/observability.yml`) |
 | `foray_grafana_cloud_url` / `_sa_token` | Grafana Cloud dashboard-provisioning credentials (issue #338 PR 3, from `GRAFANA_CLOUD_URL` / `_SA_TOKEN` env) - a service-account token (Editor/Admin role), separate from the metrics:write-only token above. Unset skips dashboard provisioning (`tasks/deploy/grafana_dashboard.yml`) |

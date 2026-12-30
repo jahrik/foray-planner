@@ -33,7 +33,7 @@ foray_do_db_name: foray
 foray_pg_log_min_duration_ms: 500
 foray_pg_jit: false
 foray_pg_max_parallel_workers_per_gather: 0
-foray_pg_work_mem_kb: 1024
+foray_pg_work_mem_mb: 16
 foray_pg_shared_buffers_percentage: 25.0
 
 # DO managed PgBouncer pools (issue #333), also created as a standard part of foray:provision.

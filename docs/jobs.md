@@ -180,7 +180,7 @@ restart):
 | `foray_job_http_429_total{job}` | counter | Rate-limit responses recorded for a job (currently always 0: no source wires its retries into the column yet) |
 | `foray_job_last_duration_seconds{job}` | gauge | Duration of the most recent successful run |
 | `foray_job_last_rows{job}` | gauge | Rows processed by the most recent successful run (only jobs that report it: `ingest`, `revalidate`, `resync`, `genera-refresh` and the elevation, rain and forage jobs) |
-| `foray_backlog_depth{kind}` | gauge | Outstanding `backfill_queue` rows (`elevation`, `precip`) |
+| `foray_backlog_depth{kind}` | gauge | Outstanding `backfill_queue` rows (`elevation`, `precip`), counted at most every 15 minutes |
 | `foray_backlog_drain_rate_per_hour{kind}` | gauge | Rows per hour averaged over the last five successful runs |
 | `foray_layer_age_seconds{layer}` | gauge | Seconds since a layer's last success |
 | `foray_layer_stale{layer}` | gauge | 1 if past interval x multiplier |

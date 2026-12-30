@@ -36,6 +36,8 @@ class AppState:
     last_progress: dict[str, Any] | None = None
     abort_event: threading.Event = field(default_factory=threading.Event)
     http_client: httpx.Client | None = None
+    # `/metrics`' backlog counts, kind -> (monotonic time counted, depth). See `foray.metrics`.
+    backlog_depths: dict[str, tuple[float, int]] = field(default_factory=dict)
     refresh_rate_limit: dict[str, float] = field(default_factory=dict)
     refresh_rate_limit_lock: threading.Lock = field(default_factory=threading.Lock)
     refresh_lock: threading.Lock = field(default_factory=threading.Lock)

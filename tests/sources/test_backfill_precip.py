@@ -252,3 +252,40 @@ def test_stale_precip_region_ids_treats_null_updated_at_as_stale(con: psycopg.Co
     assert region_row is not None
     con.execute("INSERT INTO precipitation (region_id, updated_at) VALUES (%s, NULL)", [region_row[0]])
     assert region_row[0] in cache.stale_precip_region_ids(con, 20)
+
+
+def test_one_pass_covers_every_date_stretch_of_a_cell(con: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Issue #534: rows further apart than one archive span were dequeued, then dropped, so a cell
+    # with years of observations used up a whole batch and filled almost none of it.
+    days = [dt.date(2012, 5, 20), dt.date(2019, 5, 20), dt.date(2026, 5, 20)]
+    _seed_obs(con, [(index, GENUS, LAT, LNG, day, 5, False) for index, day in enumerate(days, start=1)])
+    spans: list[int] = []
+
+    def fake_archive(
+        clat: float, clng: float, start: dt.date, end: dt.date, *, client: object = None
+    ) -> dict[dt.date, float | None]:
+        spans.append((end - start).days)
+        return {start + dt.timedelta(days=i): 1.0 for i in range((end - start).days + 1)}
+
+    monkeypatch.setattr(precip, "fetch_archive_precip", fake_archive)
+
+    assert ingest.backfill_precip(con, h3_resolution=CELL) == 3
+    assert len(spans) == 3  # one bounded request per stretch, not one series spanning 14 years
+    assert max(spans) <= ingest._MAX_ARCHIVE_SPAN_DAYS + 30
+
+
+def test_capped_top_up_fetches_one_stretch_per_cell(con: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    days = [dt.date(2012, 5, 20), dt.date(2026, 5, 20)]
+    _seed_obs(con, [(index, GENUS, LAT, LNG, day, 5, False) for index, day in enumerate(days, start=1)])
+    calls: list[dt.date] = []
+
+    def fake_archive(
+        clat: float, clng: float, start: dt.date, end: dt.date, *, client: object = None
+    ) -> dict[dt.date, float | None]:
+        calls.append(start)
+        return {start + dt.timedelta(days=i): 1.0 for i in range((end - start).days + 1)}
+
+    monkeypatch.setattr(precip, "fetch_archive_precip", fake_archive)
+
+    assert ingest.backfill_precip(con, h3_resolution=CELL, max_cells=1) == 1
+    assert len(calls) == 1

@@ -222,12 +222,12 @@ argument_specs:
           0 on a 1-vCPU plan (no spare core to parallelize into); raise only alongside a
           bigger plan.
         default: 0
-      foray_pg_work_mem_kb:
+      foray_pg_work_mem_mb:
         type: int
         description: >-
-          work_mem in KB, per sort/hash per connection. DO's managed config API caps this
-          relative to the cluster's plan size - the smallest plan's ceiling is 1024.
-        default: 1024
+          work_mem in MB (the unit DO's config API reads), per sort/hash per connection. A
+          query can use several times this, so keep it small relative to the plan's RAM.
+        default: 16
       foray_pg_shared_buffers_percentage:
         type: float
         description: shared_buffers as a percentage of the plan's RAM

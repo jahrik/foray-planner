@@ -65,6 +65,12 @@ CENTER_LNG = "COALESCE(AVG(lng) FILTER (WHERE NOT COALESCE(obscured, false)), AV
 GEOG_POINT = "ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography"
 
 
+# Appended to ``BINNED`` by reads that only care about one area. A cell id is computed per row,
+# so without this a filter on ``region_id`` reads the whole table (issue #534). Params are
+# (lng, lat, metres); the circle only has to cover the area, ``region_id`` stays the exact test.
+BINNED_WITHIN = f" AND o.geom IS NOT NULL AND ST_DWithin(o.geom, {GEOG_POINT}, %s)"
+
+
 # Beyond this, "no trailhead nearby" and "this area isn't mapped yet" are indistinguishable, so
 # a nearest-access lookup should return unknown (no score effect) rather than a distance that
 # would always trip the remote penalty. Also bounds the KNN so a stale row from a prior home / a

@@ -3,12 +3,14 @@
 A custom `Collector` rather than the `prometheus_client` default global registry - every gauge
 here is derived from Postgres (`job_runs`, `backfill_queue`) or the same DB-backed freshness
 query `/healthz/data` uses, not from in-process counters, so there is no state to accumulate
-between scrapes. `collect()` runs its queries fresh on every call.
+between scrapes. `collect()` runs its queries fresh on every call, except the queue depth (cached, see below).
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import logging
+import time
 
 import psycopg
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
@@ -17,6 +19,12 @@ from psycopg_pool import ConnectionPool
 
 from foray.cache import backfill_queue_depth, job_run_drain_rate
 from foray.config import Settings
+
+logger = logging.getLogger(__name__)
+
+# Counting backfill_queue reads ~200 MB at its current size (issue #534), too much to repeat on
+# every 60 s scrape for a number that moves a few thousand rows a day.
+_BACKLOG_DEPTH_TTL_SECONDS = 900.0
 
 # Deferred: foray.api.routes.health imports ForayCollector, so a module-level import here
 # would be circular. Both names exist by the time collect() actually runs (well after both
@@ -54,13 +62,13 @@ _LATEST_OK_RUN_SQL = """
 
 
 class ForayCollector(Collector):
-    """Registered once per app process (`api/app.py`'s lifespan) against a fresh
-    `CollectorRegistry` - the default global registry isn't used since a second `TestClient`
-    app in the same test process would otherwise collide on duplicate metric names."""
+    """Built per scrape (`api/routes/health.py`) against a fresh `CollectorRegistry`, so anything
+    that must outlive a scrape is passed in: ``depths`` is the app's backlog-count cache."""
 
-    def __init__(self, cfg: Settings, pool: ConnectionPool) -> None:
+    def __init__(self, cfg: Settings, pool: ConnectionPool, depths: dict[str, tuple[float, int]]) -> None:
         self._cfg = cfg
         self._pool = pool
+        self._depths = depths
 
     def collect(self):
         """Yield the job, backlog and layer-freshness metric families, each queried fresh from Postgres."""
@@ -114,6 +122,20 @@ class ForayCollector(Collector):
         yield last_duration
         yield last_rows
 
+    def _backlog_depth(self, conn: psycopg.Connection, kind: str) -> int | None:
+        """The queue depth for ``kind``, counted at most once per ``_BACKLOG_DEPTH_TTL_SECONDS``.
+        ``None`` if it has never been counted within the statement timeout."""
+        counted = self._depths.get(kind)
+        if counted and time.monotonic() - counted[0] < _BACKLOG_DEPTH_TTL_SECONDS:
+            return counted[1]
+        try:
+            depth = backfill_queue_depth(conn, kind)
+        except psycopg.errors.QueryCanceled:
+            logger.warning("metrics: %s backlog count timed out", kind)
+            return counted[1] if counted else None
+        self._depths[kind] = (time.monotonic(), depth)
+        return depth
+
     def _backlog_metrics(self, conn: psycopg.Connection):
         from foray.api.routes.health import _BACKLOG_SPECS
 
@@ -126,7 +148,9 @@ class ForayCollector(Collector):
             labels=["kind"],
         )
         for kind, job in _BACKLOG_SPECS:
-            depth.add_metric([kind], backfill_queue_depth(conn, kind))
+            count = self._backlog_depth(conn, kind)
+            if count is not None:
+                depth.add_metric([kind], count)
             rate = job_run_drain_rate(conn, job)
             if rate is not None:
                 drain_rate.add_metric([kind], rate)

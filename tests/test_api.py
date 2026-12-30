@@ -8,12 +8,14 @@ import threading
 import time
 from collections.abc import Iterator
 
+import h3
 import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from foray import refresh as refresh_module
+from foray import scoring
 from foray.api import create_app
 from foray.cache import (
     prune_duplicate_campsites_tiled,
@@ -1896,3 +1898,41 @@ def test_observation_thumbnails_batch_does_not_wait_when_another_prefetch_is_run
         response = client.post("/api/observations/thumbnails", json={"ids": [1, 2]})
     assert response.status_code == 200
     assert response.json() == {"thumbnails": {}}  # nothing cached yet: left for the per-pin fallback
+
+
+def test_trails_limit_is_capped(client: TestClient) -> None:
+    query = {"lat": 45.1, "lng": -122.1}
+    assert client.get("/api/trails", params={**query, "limit": 500}).status_code == 200
+    assert client.get("/api/trails", params={**query, "limit": 501}).status_code == 422
+
+
+def test_metrics_counts_the_backlog_once_per_ttl(client: TestClient, con: psycopg.Connection) -> None:
+    con.execute("INSERT INTO backfill_queue (kind, obs_id, priority) VALUES ('precip', 1, 5)")
+    assert 'foray_backlog_depth{kind="precip"} 1.0' in client.get("/metrics").text
+
+    con.execute("INSERT INTO backfill_queue (kind, obs_id, priority) VALUES ('precip', 2, 5)")
+
+    assert 'foray_backlog_depth{kind="precip"} 1.0' in client.get("/metrics").text
+
+
+def test_observation_photos_includes_the_corners_of_the_cell(client: TestClient, con: psycopg.Connection) -> None:
+    # The spatial prefilter is a circle around the cell; it must reach every vertex (issue #534).
+    cell = h3.latlng_to_cell(45.1, -122.1, 4)
+    center_lat, center_lng = h3.cell_to_latlng(cell)
+    corners = [
+        (center_lat + (lat - center_lat) * 0.999, center_lng + (lng - center_lng) * 0.999)
+        for lat, lng in h3.cell_to_boundary(cell)
+    ]
+    con.execute("INSERT INTO taxa (taxon_id, name, rank) VALUES (55555, 'Boletus', 'genus') ON CONFLICT DO NOTHING")
+    with con.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO observations (id, taxon_id, lat, lng, observed_on, month, quality_grade, obscured)"
+            " VALUES (%s, 55555, %s, %s, '2026-05-01', 5, 'research', false)",
+            [(index, lat, lng) for index, (lat, lng) in enumerate(corners, start=900_001)],
+        )
+
+    found, _ = scoring.recent_observations(
+        con, region_id=cell, taxon_ids=[55555], h3_resolution=4, months=[5], limit=50
+    )
+
+    assert {obs["id"] for obs in found} >= set(range(900_001, 900_001 + len(corners)))
