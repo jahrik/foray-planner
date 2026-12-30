@@ -127,4 +127,20 @@ describe("createPill", () => {
     expect(pill.button.getAttribute("aria-pressed")).toBe("true");
     expect(pill.button.textContent).toBe("Fire: On");
   });
+
+  it("re-fits an open popover's height when the viewport changes", () => {
+    const pill = createPill({
+      label: "Layers",
+      render: () => "1 on",
+      popover: document.createElement("div"),
+    });
+    document.body.appendChild(pill.el);
+    const popover = pill.el.querySelector<HTMLElement>(".pill-popover")!;
+    window.innerHeight = 700;
+    pill.open();
+    expect(popover.style.maxHeight).toBe("692px");
+    window.innerHeight = 360;
+    window.dispatchEvent(new Event("resize"));
+    expect(popover.style.maxHeight).toBe("352px");
+  });
 });
