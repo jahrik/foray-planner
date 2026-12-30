@@ -14,8 +14,8 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from foray import metrics, scoring
 from foray import refresh as refresh_module
-from foray import scoring
 from foray.api import create_app
 from foray.cache import (
     prune_duplicate_campsites_tiled,
@@ -1936,3 +1936,20 @@ def test_observation_photos_includes_the_corners_of_the_cell(client: TestClient,
     )
 
     assert {obs["id"] for obs in found} >= set(range(900_001, 900_001 + len(corners)))
+
+
+def test_metrics_waits_out_the_ttl_after_a_timed_out_count(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def timed_out(conn: psycopg.Connection, kind: str) -> int:
+        calls.append(kind)
+        raise psycopg.errors.QueryCanceled("statement timeout")
+
+    monkeypatch.setattr(metrics, "backfill_queue_depth", timed_out)
+
+    first = client.get("/metrics")
+    second = client.get("/metrics")
+
+    assert first.status_code == second.status_code == 200
+    assert "foray_backlog_depth{" not in second.text
+    assert sorted(calls) == ["elevation", "precip"]  # one attempt per kind, not one per scrape

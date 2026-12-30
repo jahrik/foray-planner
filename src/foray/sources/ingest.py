@@ -334,6 +334,7 @@ def backfill_precip(
                         logger.info(
                             "precip: Open-Meteo rate-limited; enriched %d this run, remainder deferred", updated
                         )
+                        stopped = True
                         break
                     # A 4xx for one cell (e.g. a still-bad date range) must not wedge the backfill -
                     # skip this stretch and keep going, same as the layer refresh does per cell.
