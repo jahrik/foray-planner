@@ -250,21 +250,6 @@ def test_backfill_elevation_dem_rebuild_flag_and_exit_code(con: psycopg.Connecti
     assert stalled.exit_code != 0
 
 
-def test_backfill_precip_rebuild_flag(con: psycopg.Connection, env_config, monkeypatch) -> None:
-    monkeypatch.setattr(cli_module, "connect", lambda: _CloseTrackingConnection(con))
-    monkeypatch.setattr(cli_module, "backfill_precip", lambda con, *, h3_resolution, max_cells=None: 3)
-    rebuilds: list[int] = []
-    monkeypatch.setattr(
-        cli_module, "maybe_rebuild_phenology", lambda con, cfg, new_rows: rebuilds.append(new_rows) or True
-    )
-    runner = CliRunner()
-
-    assert runner.invoke(cli, ["backfill-precip", "--no-rebuild"]).exit_code == 0
-    assert rebuilds == []
-    assert runner.invoke(cli, ["backfill-precip"]).exit_code == 0
-    assert rebuilds == [3]
-
-
 def test_refresh_precip_cmd_reports_count(con: psycopg.Connection, env_config, monkeypatch) -> None:
     monkeypatch.setattr(cli_module, "connect", lambda: _CloseTrackingConnection(con))
     monkeypatch.setattr(cli_module, "refresh_precipitation", lambda con, cfg: 7)

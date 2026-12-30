@@ -19,7 +19,6 @@ import httpx
 import psycopg
 
 from foray.cache import (
-    cached_precip,
     cached_taxon_ranks,
     delete_observations,
     latest_obs_date,
@@ -28,20 +27,17 @@ from foray.cache import (
     observation_ids_for_genus,
     observation_taxon_ids,
     observations_missing_elevation,
-    observations_missing_precip,
     record_ingest,
     set_observation_elevations,
-    set_observation_precip,
     stale_observation_ids,
     stale_precip_region_ids,
     suspect_genus_taxon_ids,
     upsert_observations,
-    upsert_precip_days,
     upsert_region_precip,
 )
 from foray.config import CoverageRegion, Settings
 from foray.defaults import H3_RESOLUTION as _DEFAULT_H3_RESOLUTION
-from foray.geo import grid_cell, grid_cell_center
+from foray.geo import grid_cell_center
 from foray.sources import elevation, precip
 from foray.sources.inat import fetch_observations, iter_observations
 from foray.taxa import Resolver
@@ -54,23 +50,6 @@ _CHUNK_SIZE = 5000
 # post-ingest top-up only enriches a small slice per run (new rows and a bit of backlog). The
 # steady backlog drain is the scheduler's `foray backfill-elevation` job, not this.
 _INGEST_ELEVATION_POINTS = 300
-
-# Post-ingest precip top-up (issue #226): each cell is one Open-Meteo archive call, so cap the
-# cells enriched inline and let `foray backfill-precip` (scheduler) drain the rest.
-_INGEST_PRECIP_CELLS = 25
-# How many pending observations to pull and group into cells per backfill pass.
-_PRECIP_SCAN_LIMIT = 5000
-# Antecedent windows (days before observed_on) recorded per observation.
-_PRECIP_WINDOWS = (7, 30)
-# Open-Meteo's ERA5 archive begins 1940-01-01; a request that starts earlier 400s and,
-# unguarded, wedges the whole backfill. `_ERA5_ARCHIVE_START` floors the fetch range;
-# `_PRECIP_MIN_OBSERVED_ON` (a month later, so even the 30 d window stays inside ERA5) is the
-# cutoff for which observations enter the pending set at all - see observations_missing_precip.
-_ERA5_ARCHIVE_START = dt.date(1940, 1, 1)
-_PRECIP_MIN_OBSERVED_ON = dt.date(1940, 2, 1)
-# Cap the span of one archive request. A cell whose observations span decades would otherwise
-# pull a single ~15k-day series; it is fetched as several bounded stretches instead.
-_MAX_ARCHIVE_SPAN_DAYS = 1200
 
 # Heuristic denominator for progress reporting during the single whole-Fungi query - there's
 # no cheap way to know the true row count upfront (that would need a separate iNat count call
@@ -254,136 +233,22 @@ def backfill_elevations(
     return updated
 
 
-def _span_covered(series: dict[dt.date, float | None], start: dt.date, end: dt.date) -> bool:
-    """True when every day in ``[start, end]`` is present and non-null in ``series``."""
-    day = start
-    while day <= end:
-        if series.get(day) is None:
-            return False
-        day += dt.timedelta(days=1)
-    return True
-
-
-def _date_chunks(members: list[tuple[int, dt.date]]) -> list[list[tuple[int, dt.date]]]:
-    """Split date-sorted ``(observation_id, observed_on)`` rows into stretches no longer than
-    ``_MAX_ARCHIVE_SPAN_DAYS``, one archive request each. Gaps between stretches are not fetched."""
-    chunks: list[list[tuple[int, dt.date]]] = []
-    for member in members:
-        if not chunks or (member[1] - chunks[-1][0][1]).days > _MAX_ARCHIVE_SPAN_DAYS:
-            chunks.append([])
-        chunks[-1].append(member)
-    return chunks
-
-
-def backfill_precip(
-    db: psycopg.Connection,
-    *,
-    h3_resolution: int,
-    max_cells: int | None = None,
-    near: tuple[float, float] | None = None,
-    client: httpx.Client | None = None,
-) -> int:
-    """Enrich observations missing ``precip_7d_mm`` or ``precip_30d_mm`` (issue #226), from
-    Open-Meteo's ERA5 archive.
-
-    Pending observations are grouped by grid cell (``foray.geo.grid_cell`` - the same key
-    ``regions`` uses); each cell needs one archive call spanning min(observed_on) - 30 d to
-    max(observed_on) - 1 d, cached in ``precip_daily`` so overlapping windows and the layer
-    refresh reuse it. A window sum is written only when every day in it is covered; the 7 d sum
-    can land while the wider 30 d sum stays ``NULL`` (an ERA5-null day in days 8-30), and the
-    row then reappears in the pending set so the 30 d column is retried too.
-
-    Best-effort: an HTTP/network failure stops the run early (rows deferred), never raises -
-    callers wire this in after ingest where it must not fail the ingest. ``max_cells`` caps the
-    work per call; ``near`` prioritises the cells around a point (a Refresh). A capped call also
-    fetches only the oldest stretch of dates in each cell."""
-    pending = observations_missing_precip(db, _PRECIP_SCAN_LIMIT, near=near, h3_resolution=h3_resolution)
-    if not pending:
-        return 0
-    by_cell: dict[str, list[tuple[int, dt.date]]] = {}
-    centers: dict[str, tuple[float, float]] = {}
-    for obs_id, lat, lng, observed_on in pending:
-        cell = grid_cell(lat, lng, h3_resolution)
-        by_cell.setdefault(cell.cell_id, []).append((obs_id, observed_on))
-        centers.setdefault(cell.cell_id, (cell.center_lat, cell.center_lng))
-
-    widest = max(_PRECIP_WINDOWS)
-    updated = 0
-    stopped = False
-    for cell_id, members in list(by_cell.items())[: max_cells or len(by_cell)]:
-        members.sort(key=lambda item: item[1])
-        # Every stretch of the cell is handled in this pass: these rows are already claimed off
-        # the queue, so any left out wait for another turn. A capped (inline) top-up takes only
-        # the oldest stretch, to stay quick.
-        chunks = _date_chunks(members)
-        if max_cells is not None:
-            chunks = chunks[:1]
-        for chunk in chunks:
-            chunk_start, chunk_end = chunk[0][1], chunk[-1][1]
-            # Floor the request at ERA5's actual start so an early-1940 observation still gets its
-            # required January days (the observed_on cutoff is a month stricter than this).
-            earliest = max(chunk_start - dt.timedelta(days=widest), _ERA5_ARCHIVE_START)
-            latest = chunk_end - dt.timedelta(days=1)
-            series = cached_precip(db, cell_id, earliest, latest, source=precip.ARCHIVE_SOURCE)
-            if not _span_covered(series, earliest, latest):
-                center_lat, center_lng = centers[cell_id]
-                try:
-                    fetched = precip.fetch_archive_precip(center_lat, center_lng, earliest, latest, client=client)
-                except httpx.HTTPStatusError as error:
-                    if error.response.status_code == 429:
-                        logger.info(
-                            "precip: Open-Meteo rate-limited; enriched %d this run, remainder deferred", updated
-                        )
-                        stopped = True
-                        break
-                    # A 4xx for one cell (e.g. a still-bad date range) must not wedge the backfill -
-                    # skip this stretch and keep going, same as the layer refresh does per cell.
-                    logger.warning(
-                        "precip: cell %s archive fetch failed (HTTP %s) - skipping", cell_id, error.response.status_code
-                    )
-                    continue
-                except httpx.HTTPError as error:
-                    logger.warning("precip: backfill stopped after %d observations (%s)", updated, error)
-                    stopped = True
-                    break
-                except ValueError as error:
-                    logger.warning("precip: cell %s archive response unusable (%s) - skipping", cell_id, error)
-                    continue
-                upsert_precip_days(db, cell_id, fetched, precip.ARCHIVE_SOURCE)
-                series.update(fetched)
-            writeback: list[tuple[int, float | None, float | None]] = []
-            for obs_id, observed_on in chunk:
-                end = observed_on - dt.timedelta(days=1)
-                sums = {window: precip.window_sum(series, end, window) for window in _PRECIP_WINDOWS}
-                if sums[7] is not None:
-                    writeback.append((obs_id, sums[7], sums[30]))
-            updated += set_observation_precip(db, writeback)
-        if stopped:
-            break
-    if updated:
-        logger.info("precip: backfilled %d observations", updated)
-    return updated
-
-
 # Region cells refreshed within this many hours are skipped, so a re-run (or a run resumed
 # after the scheduler restarted mid-pass) picks up where it left off instead of starting over.
 _PRECIP_LAYER_TTL_HOURS = 20
 # Flush accumulated `precipitation` rows every N cells so a long or interrupted run still
-# surfaces data (the read path is the `precipitation` table, not `precip_daily`).
+# surfaces data (the read path is the `precipitation` table).
 _PRECIP_LAYER_BATCH = 100
 
 
 def refresh_precipitation(db: psycopg.Connection, cfg: Settings, *, client: httpx.Client | None = None) -> int:
     """Refresh the ``precipitation`` layer (issue #226 Part 2): for each active region cell not
     refreshed in the last ``_PRECIP_LAYER_TTL_HOURS``, pull the trailing ~30 days from
-    Open-Meteo's forecast API and store the 7 / 14 / 30 d totals ending today. Also caches the
-    daily values (forecast source) in ``precip_daily``.
+    Open-Meteo's forecast API and store the 7 / 14 / 30 d totals ending today.
 
     Every stale region wants the *same* window (trailing 30 days ending today), so region
     centers are batched ``precip.MAX_BATCH`` at a time into one forecast-API call each (issue
-    #334 PR 3) instead of one call per region - the antecedent-rainfall backfill can't do this
-    (each cell needs its own historical date range), but the recent-rain refresh's shared
-    "ending today" window is exactly the shape batching wants. A batch's HTTP failure costs
+    #334 PR 3) instead of one call per region. A batch's HTTP failure costs
     that whole batch, not just one region - a real trade-off for far fewer requests overall;
     see :func:`foray.sources.precip.fetch_recent_precip_batch`.
 
@@ -415,7 +280,6 @@ def refresh_precipitation(db: psycopg.Connection, cfg: Settings, *, client: http
             )
             continue
         for region_id, series in zip(fetch_group, series_list, strict=True):
-            upsert_precip_days(db, region_id, series, precip.FORECAST_SOURCE)
             write_batch.append(
                 (
                     region_id,
@@ -507,7 +371,6 @@ def ingest(
     backfill_elevations(
         db, max_points=_INGEST_ELEVATION_POINTS, near=(home.lat, home.lng), h3_resolution=cfg.h3_resolution
     )
-    backfill_precip(db, h3_resolution=cfg.h3_resolution, max_cells=_INGEST_PRECIP_CELLS, near=(home.lat, home.lng))
     return counts
 
 
@@ -575,7 +438,6 @@ def ingest_region(
         skipped_no_genus,
     )
     backfill_elevations(db, max_points=_INGEST_ELEVATION_POINTS, h3_resolution=cfg.h3_resolution)
-    backfill_precip(db, h3_resolution=cfg.h3_resolution, max_cells=_INGEST_PRECIP_CELLS)
     return counts
 
 

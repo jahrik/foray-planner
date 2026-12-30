@@ -13,7 +13,6 @@ from foray.sources import precip
 
 # Captured before conftest's autouse `_no_precip_network` swaps these for network blockers -
 # this module exercises the real client against a MockTransport, so it puts them back.
-_REAL_ARCHIVE = precip.fetch_archive_precip
 _REAL_RECENT = precip.fetch_recent_precip
 _REAL_RECENT_BATCH = precip.fetch_recent_precip_batch
 
@@ -21,7 +20,6 @@ _REAL_RECENT_BATCH = precip.fetch_recent_precip_batch
 @pytest.fixture(autouse=True)
 def _real_client(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(precip._throttle, "min_interval", 0.0)
-    monkeypatch.setattr(precip, "fetch_archive_precip", _REAL_ARCHIVE)
     monkeypatch.setattr(precip, "fetch_recent_precip", _REAL_RECENT)
     monkeypatch.setattr(precip, "fetch_recent_precip_batch", _REAL_RECENT_BATCH)
 
@@ -32,22 +30,18 @@ def _client(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.Client:
 
 def test_rejects_out_of_range_coordinates() -> None:
     with pytest.raises(ValueError):
-        precip.fetch_archive_precip(999.0, 0.0, dt.date(2026, 1, 1), dt.date(2026, 1, 3))
+        precip.fetch_recent_precip(999.0, 0.0)
 
 
-def test_archive_parses_series_and_nulls() -> None:
+def test_recent_parses_series_and_nulls() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.params["start_date"] == "2026-01-01"
         assert request.url.params["daily"] == "precipitation_sum"
-        assert request.url.params["models"] == precip._ARCHIVE_MODEL
         return httpx.Response(
             200,
             json={"daily": {"time": ["2026-01-01", "2026-01-02", "2026-01-03"], "precipitation_sum": [1.5, None, 0.0]}},
         )
 
-    series = precip.fetch_archive_precip(
-        45.0, -122.0, dt.date(2026, 1, 1), dt.date(2026, 1, 3), client=_client(handler)
-    )
+    series = precip.fetch_recent_precip(45.0, -122.0, client=_client(handler))
     assert series == {dt.date(2026, 1, 1): 1.5, dt.date(2026, 1, 2): None, dt.date(2026, 1, 3): 0.0}
 
 
@@ -63,13 +57,7 @@ def test_recent_passes_past_days() -> None:
 
 def test_http_error_propagates() -> None:
     with pytest.raises(httpx.HTTPStatusError):
-        precip.fetch_archive_precip(
-            0.0,
-            0.0,
-            dt.date(2026, 1, 1),
-            dt.date(2026, 1, 2),
-            client=_client(lambda request: httpx.Response(503)),
-        )
+        precip.fetch_recent_precip(0.0, 0.0, client=_client(lambda request: httpx.Response(503)))
 
 
 def test_retries_a_429_then_succeeds() -> None:
@@ -81,7 +69,7 @@ def test_retries_a_429_then_succeeds() -> None:
             return httpx.Response(429, headers={"Retry-After": "0"})
         return httpx.Response(200, json={"daily": {"time": ["2026-01-01"], "precipitation_sum": [0.4]}})
 
-    series = precip.fetch_archive_precip(0.0, 0.0, dt.date(2026, 1, 1), dt.date(2026, 1, 1), client=_client(handler))
+    series = precip.fetch_recent_precip(0.0, 0.0, client=_client(handler))
     assert series == {dt.date(2026, 1, 1): 0.4}
     assert calls["n"] == 2
 

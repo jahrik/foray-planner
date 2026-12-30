@@ -161,25 +161,25 @@ applies it; see [Migrations](#migrations).
 
 | Table | Holds |
 |---|---|
-| `observations` | Cached iNaturalist records: id, taxon, lat/lng, date, `quality_grade`, `obscured`, place, URI, `elevation_m`, antecedent rain, `geom` |
+| `observations` | Cached iNaturalist records: id, taxon, lat/lng, date, `quality_grade`, `obscured`, place, URI, `elevation_m`, `geom` |
 | `observation_thumbnails` | One cached Creative Commons photo (or "none") per precise observation |
 | `taxa` | The taxon catalog, every rank from species to kingdom, in iNaturalist's own shape: `parent_id`, `rank` / `rank_level`, an `ancestor_ids` path (GIN-indexed), `observations_count`, `is_active` |
 | `taxon_names` | Synonyms and vernacular names (every language) that search matches against |
 | `fungi_genera` | A **view** over `taxa` (genus rows, with class / order / family names) kept so a stale cron image keeps working; to be dropped in a later cleanup |
 | `phenology` | **Materialized.** Count per (region, genus, month) |
 | `phenology_species` | **Materialized** in the same pass. Count per (region, species, month), only from observations identified to species |
-| `regions` | **Materialized.** Per-cell centre, mean elevation, mean rain, observation and taxa counts |
+| `regions` | **Materialized.** Per-cell centre, mean elevation, observation and taxa counts |
 | `campsites` | Developed campgrounds (RIDB) and OSM-reported dispersed sites, with `camp_type` and `free` |
 | `campsite_duplicates` | Tombstones so a folded duplicate is not re-inserted |
 | `trails`, `trail_geometry` | Paths, forest roads, hiking routes and trailheads (OSM, USFS), geometry kept apart so list reads stay small |
 | `trail_duplicates` | Tombstones for OSM trails merged into their USFS twin |
 | `public_land`, `public_land_parts` | Ownership polygons (BLM, USFS, PAD-US, tribal) and a subdivided copy for fast joins |
 | `fire_perimeters` | Active wildfire perimeters and recent burn scars |
-| `precip_daily`, `precipitation` | Per-cell daily rain cache and the recent-rain-per-destination layer |
+| `precipitation` | The recent-rain-per-destination layer |
 | `region_places`, `region_satellite` | Per-cell caches that never need re-resolving: the place name and the Esri raster |
 | `ingest_log` | Which area/window was fetched and when (coverage tracking, freshness) |
 | `job_runs` | One row per scheduled-job attempt: status, duration, rows |
-| `backfill_queue` | Activity-weighted queue for the elevation and rain backfills |
+| `backfill_queue` | Activity-weighted queue for the elevation backfill |
 | `app_location`, `app_targets` | Per-device saved home and picked targets (a taxon of any rank) |
 | `meta` | Small key/value state (loaded bulk-snapshot dates, phenology-rebuild counters) |
 
@@ -252,7 +252,7 @@ History is loaded in bulk instead (next section). Three re-check passes keep the
 |---|---|
 | `revalidate` | A handful of fungal genera share a name with an animal genus (fungal *Olla* vs. the ladybug genus). If the cached count for a genus drifts from iNaturalist's live count, re-fetch just those rows and purge or reassign anything no longer Fungi. |
 | `resync` | A slow, hourly sweep of the **whole** table, oldest-checked first, except that rows still missing a `species_id` go ahead of the rest: the bulk snapshot holds openly licensed observations only, so this is the only way a cached row it never contained gets its species. The only path that eventually verifies every column, including `obscured`, and catches a misidentification too rare for `revalidate`'s ratio to flag. |
-| backfills | Elevation (`backfill-elevation-dem`, with the Open-Meteo `backfill-elevation` as a safety net) and antecedent rain (`backfill-precip`), drained from the activity-weighted `backfill_queue` so cells people actually look at fill first. |
+| backfills | Elevation (`backfill-elevation-dem`, with the Open-Meteo `backfill-elevation` as a safety net), drained from the activity-weighted `backfill_queue` so cells people actually look at fill first. |
 
 ### The three delivery patterns
 

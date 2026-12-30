@@ -25,7 +25,7 @@ reachable or did not state terms, so treat the entry as an assumption.
 | Protomaps daily build, styles, glyphs, sprites | Basemap rendering | Data ODbL (a Produced Work); styles, fonts and sprites BSD | "© Protomaps" | Checked |
 | Terrain tiles (Terrarium, AWS Open Data; Tilezen/Mapzen) | Hillshade and contours | Per-region source terms; the project's [attribution list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) credits USGS 3DEP and global GMTED2010 and SRTM "courtesy of the U.S. Geological Survey" (plus other national sources outside the US) | "Tilezen (USGS 3DEP and others)" linking that list. NASA is not named in the required text. | Checked |
 | Copernicus DEM GLO-90 | Elevation (via Open-Meteo, and read directly from the AWS mirror by `elevation_dem.py`) | Free to the general public, including non-commercial and open-source use, with the credit | "© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved" | Checked |
-| Open-Meteo | Rain history (ERA5) and recent rain | [CC BY 4.0](https://open-meteo.com/en/licence); the free API is for non-commercial use only (under 10,000 calls/day) | A link reading "Weather data by Open-Meteo.com". Underlying ERA5 is Copernicus Climate Change Service data (Copernicus Products licence). | Checked |
+| Open-Meteo | Recent rain (and elevation) | [CC BY 4.0](https://open-meteo.com/en/licence); the free API is for non-commercial use only (under 10,000 calls/day) | A link reading "Weather data by Open-Meteo.com". | Checked |
 | Recreation.gov RIDB | Developed campgrounds | Not verified (the API docs page was not readable in the audit); US government data, previously noted as "free for use with attribution" | "Recreation.gov (RIDB)" | Not verified |
 | USFS (Trail_NFS, MVUM, boundaries, RAVG), BLM surface management, Census TIGERweb (tribal land), PAD-US | Trails, forest roads, land ownership, burn severity | U.S. federal agency data | Courtesy credit: "U.S. Forest Service, BLM, USGS" | Not verified (US government works; no per-service terms read) |
 | NIFC / WFIGS wildfire perimeters | Fire layer | U.S. federal agency data | Courtesy credit: NIFC | Not verified |
@@ -441,29 +441,23 @@ URL change (`FORAY_TERRAIN_URL`).
 
 ## Open-Meteo (elevation + precipitation)
 
-**Role:** Ground elevation per observation (issue #36) and rainfall (issue #226) - antecedent
-rain per observation plus recent rain per destination. Informational readouts only; no scoring
+**Role:** Ground elevation per observation (issue #36) and recent rain per destination
+(issue #226). Informational readouts only; no scoring
 or filtering, same posture as land ownership.
 
 - **Client:** httpx (no key required)
 - **Endpoints:**
   - Elevation: `https://api.open-meteo.com/v1/elevation` (Copernicus GLO-90 DEM)
-  - Rain history: `https://archive-api.open-meteo.com/v1/archive` (`daily=precipitation_sum`,
-    ERA5). ERA5 runs ~5-7 days behind and returns `null` for a day it has no value for yet -
-    a window containing a null day is left `NULL` and retried, never summed partially.
   - Recent rain: `https://api.open-meteo.com/v1/forecast` (`past_days=30&daily=precipitation_sum`)
 - **Rate limit:** 600 requests/min free tier (plus hourly/daily caps). A process-wide throttle
   (`sources/http.Throttle`) paces requests; 429s are honoured via `Retry-After` and the run
   resumes on the next scheduled pass.
-- **Grid snapping:** precipitation lookups snap to the same `{ilat}_{ilng}` region grid the
-  phenology tables use (`foray.geo.grid_cell`) and cache raw daily values in `precip_daily`, so
-  many observations and the per-destination layer share one series per cell - "reuse the grid,
-  don't invent a second geography."
+- **Grid:** recent rain is looked up at each region cell's centre, the same grid the phenology
+  tables use.
 - **Terms:** CC BY 4.0, free API for non-commercial use only ([terms](https://open-meteo.com/en/terms),
   [licence](https://open-meteo.com/en/licence)). The credit is a link reading "Weather data by
   Open-Meteo.com", shown in the map credits line (`map.ts` `DATA_ATTRIBUTION`). Elevation is
-  Copernicus DEM, ERA5 rain is Copernicus Climate Change Service data; both carry their own
-  credits (see the table at the top).
+  Copernicus DEM, which carries its own credit (see the table at the top).
 - **Tests:** Network-mocked with `httpx.MockTransport`; the suite never hits the real API.
 
 ---

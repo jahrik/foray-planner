@@ -8,11 +8,11 @@ internal layout changed, not its public interface.
 
 See the individual modules for what lives where: ``core`` (schema/migrations/connection/generic
 upsert primitives), ``genera`` (fungi genus catalog), ``observations`` (observations table CRUD +
-per-observation elevation/precip enrichment), ``campsites``, ``land_trails`` (public land + trail
+per-observation elevation enrichment), ``campsites``, ``land_trails`` (public land + trail
 writes, including the trail<->land spatial join), ``fire_cache``, ``ingest_log`` (coverage
 tracking + job-run bookkeeping), ``region_cache`` (place-name/satellite-image cache + the
-phenology-rebuild trigger), ``backfill_queue``, ``precip_cache`` (the ``precip_daily``/
-``precipitation`` layer tables), ``device_prefs`` (per-device location/genera preferences).
+phenology-rebuild trigger), ``backfill_queue``, ``precip_cache`` (the ``precipitation``
+layer table), ``device_prefs`` (per-device location/genera preferences).
 """
 
 from __future__ import annotations
@@ -100,20 +100,16 @@ from foray.cache.observations import (
     observation_ids_for_genus,
     observation_taxon_ids,
     observations_missing_elevation,
-    observations_missing_precip,
     precise_observation_ids,
     save_observation_thumbnail,
     set_observation_elevations,
-    set_observation_precip,
     stale_observation_ids,
     suspect_genus_taxon_ids,
     upsert_observations,
 )
 from foray.cache.precip_cache import (
-    cached_precip,
     region_precip,
     stale_precip_region_ids,
-    upsert_precip_days,
     upsert_region_precip,
 )
 from foray.cache.region_cache import (
@@ -157,7 +153,6 @@ __all__ = [
     "backfill_queue_depth",
     "backfill_trail_land",
     "bump_taxa_version",
-    "cached_precip",
     "cached_taxon_ranks",
     "connect",
     "connection",
@@ -198,7 +193,6 @@ __all__ = [
     "observation_ids_for_genus",
     "observation_taxon_ids",
     "observations_missing_elevation",
-    "observations_missing_precip",
     "precise_observation_ids",
     "prune_campsites_missing_from",
     "prune_campsites_outside_bounds",
@@ -227,7 +221,6 @@ __all__ = [
     "save_region_satellite",
     "search_taxa",
     "set_observation_elevations",
-    "set_observation_precip",
     "stale_observation_ids",
     "stale_precip_region_ids",
     "suspect_genus_taxon_ids",
@@ -239,7 +232,6 @@ __all__ = [
     "upsert_campsites_deduped",
     "upsert_fire_perimeters",
     "upsert_observations",
-    "upsert_precip_days",
     "upsert_public_land",
     "upsert_region_precip",
     "upsert_rows",

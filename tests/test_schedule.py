@@ -26,7 +26,7 @@ def test_load_manifest_includes_the_previously_missing_prod_jobs() -> None:
     """issue #332: prod cron never ran fire/precip/forage/coverage-dispersed - jobs.yaml must
     list all of them so both the dev scheduler and the systemd generator pick them up."""
     names = {job.name for job in schedule.load_manifest()}
-    assert {"fire", "precip-backfill", "refresh-precip", "forage-backfill", "dispersed-coverage"} <= names
+    assert {"fire", "refresh-precip", "forage-backfill", "dispersed-coverage"} <= names
 
 
 def test_night_window_jobs_have_an_interval_the_systemd_generator_can_map() -> None:

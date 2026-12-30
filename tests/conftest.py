@@ -39,7 +39,6 @@ _TABLES = (
     "app_targets",
     "region_places",
     "region_satellite",
-    "precip_daily",
     "precipitation",
     "fire_perimeters",
     "job_runs",
@@ -115,8 +114,7 @@ def _no_elevation_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_precip_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`ingest.backfill_precip` (issue #226) also runs at the end of every ingest and hits
-    Open-Meteo. Block it by default; the precip-specific tests override this locally."""
+    """Block the Open-Meteo rain lookups by default; the precip-specific tests override this locally."""
     import httpx
 
     from foray.sources import precip
@@ -127,6 +125,5 @@ def _no_precip_network(monkeypatch: pytest.MonkeyPatch) -> None:
     def blocked_batch(*_args: object, **_kwargs: object) -> list[object]:
         raise httpx.ConnectError("network disabled in tests")
 
-    monkeypatch.setattr(precip, "fetch_archive_precip", blocked)
     monkeypatch.setattr(precip, "fetch_recent_precip", blocked)
     monkeypatch.setattr(precip, "fetch_recent_precip_batch", blocked_batch)

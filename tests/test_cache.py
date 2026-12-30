@@ -37,7 +37,6 @@ from foray.cache import (
     observation_ids_for_genus,
     observation_taxon_ids,
     observations_missing_elevation,
-    observations_missing_precip,
     record_ingest,
     record_job_run,
     refresh_backfill_queue,
@@ -601,12 +600,10 @@ def _set_enrichment(
     obs_id: int,
     *,
     elevation_m: int | None = None,
-    precip_7d_mm: float | None = None,
-    precip_30d_mm: float | None = None,
 ) -> None:
     con.execute(
-        "UPDATE observations SET elevation_m = %s, precip_7d_mm = %s, precip_30d_mm = %s WHERE id = %s",
-        [elevation_m, precip_7d_mm, precip_30d_mm, obs_id],
+        "UPDATE observations SET elevation_m = %s WHERE id = %s",
+        [elevation_m, obs_id],
     )
 
 
@@ -750,12 +747,6 @@ def test_observations_missing_elevation_without_near_uses_the_queue(con: psycopg
     # Once actually enriched, it stops appearing.
     _set_enrichment(con, 1, elevation_m=100)
     assert observations_missing_elevation(con, 10, h3_resolution=_CELL) == []
-
-
-def test_observations_missing_precip_without_near_uses_the_queue(con: psycopg.Connection) -> None:
-    upsert_observations(con, [_research_row(1, 47.6, -122.3, _TODAY)])
-    pending = observations_missing_precip(con, 10, h3_resolution=_CELL)
-    assert [obs_id for obs_id, *_ in pending] == [1]
 
 
 def test_job_run_drain_rate_none_when_never_run(con: psycopg.Connection) -> None:

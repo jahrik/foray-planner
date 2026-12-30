@@ -35,7 +35,7 @@ from foray.scoring import rank_cache
 from foray.scoring._sql import genus_name_map, phenology_source, sql_in, unknown_genus
 from foray.scoring.models import FireNear, RegionScore, SpeciesHit
 from foray.scoring.queries import fire_near, region_access
-from foray.scoring.regions import recent_counts, region_elevations, region_precip_obs
+from foray.scoring.regions import recent_counts, region_elevations
 from foray.scoring.trend import phenology_trend
 
 # --- Fire scoring inputs (issue #227) -------------------------------------------------------
@@ -165,7 +165,6 @@ def _rank_candidates(
         )
 
     elevations = region_elevations(con, regions.keys())
-    precip_obs = region_precip_obs(con, regions.keys())
     recent_rain = region_precip(con, regions.keys())
 
     results: list[RegionScore] = []
@@ -190,8 +189,6 @@ def _rank_candidates(
                 species=agg["species"],
                 elevation_m=elevations.get(region_id),
                 pheno_trend=trend,
-                precip_obs_7d_mm=precip_obs.get(region_id, {}).get("precip_obs_7d_mm"),
-                precip_obs_30d_mm=precip_obs.get(region_id, {}).get("precip_obs_30d_mm"),
                 precip_recent_7d_mm=recent_rain.get(region_id, {}).get("precip_7d_mm"),
                 precip_recent_14d_mm=recent_rain.get(region_id, {}).get("precip_14d_mm"),
                 precip_recent_30d_mm=recent_rain.get(region_id, {}).get("precip_30d_mm"),

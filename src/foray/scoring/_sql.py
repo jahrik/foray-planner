@@ -36,12 +36,12 @@ from foray.cache.taxa import Targets, taxon_labels
 # `h3_lat_lng_to_cell` raises instead (H3CellInvalidError, a ValueError subclass) on an
 # out-of-range point, so without this filter one bad research-grade row would take down every
 # phenology rebuild, ranking query, and alert scan that reads through BINNED - the exact
-# in-range check `observations_missing_elevation`/`_precip` already apply for the same reason
+# in-range check `observations_missing_elevation` already applies for the same reason
 # (`cache._BACKFILL_ELIGIBLE`).
 BINNED = """
 SELECT
     o.id, o.taxon_id, o.species_id, o.lat, o.lng, o.observed_on, o.month, o.quality_grade,
-    o.obscured, o.place_guess, o.uri, o.elevation_m, o.precip_7d_mm, o.precip_30d_mm,
+    o.obscured, o.place_guess, o.uri, o.elevation_m,
     h3_lat_lng_to_cell(POINT(o.lng, o.lat), {resolution})::text AS region_id
 FROM observations o
 WHERE o.quality_grade = 'research'

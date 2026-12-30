@@ -13,8 +13,8 @@ subcommand> [args...]`` instead of the bare subcommand directly. Each invocation
 - pings healthchecks.io (start/success/fail) and fires a `foray alert` on failure - both
   no-ops unless configured (see ``foray.alerting``).
 
-Each job in a `&&`-chained group in the old scheduler.sh (e.g. `backfill-precip &&
-refresh-precip`) now gets its own `foray job ... --` line, so one failing doesn't block the
+Each job in a `&&`-chained group in the old scheduler.sh (e.g. `backfill-elevation &&
+backfill-elevation-dem`) now gets its own `foray job ... --` line, so one failing doesn't block the
 other from ever running.
 """
 
