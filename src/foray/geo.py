@@ -233,6 +233,12 @@ def grid_cell_center(cell_id: str) -> tuple[float, float]:
     return h3.cell_to_latlng(cell_id)
 
 
+def cell_radius_km(cell_id: str) -> float:
+    """Distance from an H3 cell's center to its farthest vertex - a circle that covers the cell."""
+    center_lat, center_lng = h3.cell_to_latlng(cell_id)
+    return max(haversine_km(center_lat, center_lng, lat, lng) for lat, lng in h3.cell_to_boundary(cell_id))
+
+
 def project_to_plane(ref_lat: float, ref_lng: float, lat: float, lng: float) -> tuple[float, float]:
     """Local tangent-plane projection (x=east km, y=north km) centered on ``ref_lat``/``ref_lng``.
 

@@ -278,7 +278,7 @@ Trails near a point. Parameters:
 |---|---|---|
 | `radius_km` | 40 | Search radius. |
 | `kind` | all | `trailhead`, `path`, `road` (forest road) or `route` (named hiking route). |
-| `limit` | none | Cap after sorting. |
+| `limit` | 500 | Cap after sorting, at most 500. |
 | `sort` | `nearest` | `nearest`, `relevance` (named routes, length and nearby target-genus finds first) or `longest`. |
 | `significant_only` | false | Drop unnamed OSM connector stubs. |
 | `distinct_names` | true | Collapse to one row per trail name. |

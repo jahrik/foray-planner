@@ -53,7 +53,7 @@
       log_min_duration_statement: "{{ foray_pg_log_min_duration_ms }}"
       jit: "{{ foray_pg_jit }}"
       max_parallel_workers_per_gather: "{{ foray_pg_max_parallel_workers_per_gather }}"
-      work_mem: "{{ foray_pg_work_mem_kb }}"
+      work_mem: "{{ foray_pg_work_mem_mb }}"
       shared_buffers_percentage: "{{ foray_pg_shared_buffers_percentage }}"
 
 # DO's managed PgBouncer. Creating these pools doesn't change how the app connects today - the

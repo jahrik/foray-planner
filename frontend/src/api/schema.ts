@@ -2193,7 +2193,7 @@ export interface operations {
                 lng?: number | null;
                 radius_km?: number;
                 kind?: string | null;
-                limit?: number | null;
+                limit?: number;
                 sort?: "nearest" | "relevance" | "longest";
                 significant_only?: boolean;
                 distinct_names?: boolean;

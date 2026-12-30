@@ -236,5 +236,5 @@ def metrics(
     restricting scrape access (private network, firewall rule) is an ops decision for #338 PR
     2's Prometheus deployment, not this endpoint's job."""
     registry = CollectorRegistry()
-    registry.register(ForayCollector(state.cfg, pool))
+    registry.register(ForayCollector(state.cfg, pool, state.backlog_depths))
     return Response(content=generate_latest(registry), media_type=CONTENT_TYPE_LATEST)

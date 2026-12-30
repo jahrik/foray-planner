@@ -68,9 +68,8 @@ _PRECIP_WINDOWS = (7, 30)
 # cutoff for which observations enter the pending set at all - see observations_missing_precip.
 _ERA5_ARCHIVE_START = dt.date(1940, 1, 1)
 _PRECIP_MIN_OBSERVED_ON = dt.date(1940, 2, 1)
-# Cap the archive span fetched per cell in one pass. A cell whose observations span decades
-# would otherwise pull a single ~15k-day series; the remaining older observations stay pending
-# and are picked up on the next pass (oldest first).
+# Cap the span of one archive request. A cell whose observations span decades would otherwise
+# pull a single ~15k-day series; it is fetched as several bounded stretches instead.
 _MAX_ARCHIVE_SPAN_DAYS = 1200
 
 # Heuristic denominator for progress reporting during the single whole-Fungi query - there's
@@ -265,6 +264,17 @@ def _span_covered(series: dict[dt.date, float | None], start: dt.date, end: dt.d
     return True
 
 
+def _date_chunks(members: list[tuple[int, dt.date]]) -> list[list[tuple[int, dt.date]]]:
+    """Split date-sorted ``(observation_id, observed_on)`` rows into stretches no longer than
+    ``_MAX_ARCHIVE_SPAN_DAYS``, one archive request each. Gaps between stretches are not fetched."""
+    chunks: list[list[tuple[int, dt.date]]] = []
+    for member in members:
+        if not chunks or (member[1] - chunks[-1][0][1]).days > _MAX_ARCHIVE_SPAN_DAYS:
+            chunks.append([])
+        chunks[-1].append(member)
+    return chunks
+
+
 def backfill_precip(
     db: psycopg.Connection,
     *,
@@ -285,7 +295,8 @@ def backfill_precip(
 
     Best-effort: an HTTP/network failure stops the run early (rows deferred), never raises -
     callers wire this in after ingest where it must not fail the ingest. ``max_cells`` caps the
-    work per call; ``near`` prioritises the cells around a point (a Refresh)."""
+    work per call; ``near`` prioritises the cells around a point (a Refresh). A capped call also
+    fetches only the oldest stretch of dates in each cell."""
     pending = observations_missing_precip(db, _PRECIP_SCAN_LIMIT, near=near, h3_resolution=h3_resolution)
     if not pending:
         return 0
@@ -298,50 +309,56 @@ def backfill_precip(
 
     widest = max(_PRECIP_WINDOWS)
     updated = 0
+    stopped = False
     for cell_id, members in list(by_cell.items())[: max_cells or len(by_cell)]:
         members.sort(key=lambda item: item[1])
-        # Bound the fetch: only the oldest chunk within _MAX_ARCHIVE_SPAN_DAYS this pass; anything
-        # older stays pending for the next pass. observations_missing_precip already excludes
-        # dates before _PRECIP_MIN_OBSERVED_ON, so members[0] is safely inside ERA5.
-        chunk_start = members[0][1]
-        chunk_end = min(members[-1][1], chunk_start + dt.timedelta(days=_MAX_ARCHIVE_SPAN_DAYS))
-        members = [(obs_id, day) for obs_id, day in members if chunk_start <= day <= chunk_end]
-        if not members:
-            continue
-        # Floor the request at ERA5's actual start so an early-1940 observation still gets its
-        # required January days (the observed_on cutoff is a month stricter than this).
-        earliest = max(chunk_start - dt.timedelta(days=widest), _ERA5_ARCHIVE_START)
-        latest = chunk_end - dt.timedelta(days=1)
-        series = cached_precip(db, cell_id, earliest, latest, source=precip.ARCHIVE_SOURCE)
-        if not _span_covered(series, earliest, latest):
-            center_lat, center_lng = centers[cell_id]
-            try:
-                fetched = precip.fetch_archive_precip(center_lat, center_lng, earliest, latest, client=client)
-            except httpx.HTTPStatusError as error:
-                if error.response.status_code == 429:
-                    logger.info("precip: Open-Meteo rate-limited; enriched %d this run, remainder deferred", updated)
+        # Every stretch of the cell is handled in this pass: these rows are already claimed off
+        # the queue, so any left out wait for another turn. A capped (inline) top-up takes only
+        # the oldest stretch, to stay quick.
+        chunks = _date_chunks(members)
+        if max_cells is not None:
+            chunks = chunks[:1]
+        for chunk in chunks:
+            chunk_start, chunk_end = chunk[0][1], chunk[-1][1]
+            # Floor the request at ERA5's actual start so an early-1940 observation still gets its
+            # required January days (the observed_on cutoff is a month stricter than this).
+            earliest = max(chunk_start - dt.timedelta(days=widest), _ERA5_ARCHIVE_START)
+            latest = chunk_end - dt.timedelta(days=1)
+            series = cached_precip(db, cell_id, earliest, latest, source=precip.ARCHIVE_SOURCE)
+            if not _span_covered(series, earliest, latest):
+                center_lat, center_lng = centers[cell_id]
+                try:
+                    fetched = precip.fetch_archive_precip(center_lat, center_lng, earliest, latest, client=client)
+                except httpx.HTTPStatusError as error:
+                    if error.response.status_code == 429:
+                        logger.info(
+                            "precip: Open-Meteo rate-limited; enriched %d this run, remainder deferred", updated
+                        )
+                        break
+                    # A 4xx for one cell (e.g. a still-bad date range) must not wedge the backfill -
+                    # skip this stretch and keep going, same as the layer refresh does per cell.
+                    logger.warning(
+                        "precip: cell %s archive fetch failed (HTTP %s) - skipping", cell_id, error.response.status_code
+                    )
+                    continue
+                except httpx.HTTPError as error:
+                    logger.warning("precip: backfill stopped after %d observations (%s)", updated, error)
+                    stopped = True
                     break
-                # A 4xx for one cell (e.g. a still-bad date range) must not wedge the backfill -
-                # skip this cell and keep going, same as the layer refresh does per cell.
-                logger.warning(
-                    "precip: cell %s archive fetch failed (HTTP %s) - skipping", cell_id, error.response.status_code
-                )
-                continue
-            except httpx.HTTPError as error:
-                logger.warning("precip: backfill stopped after %d observations (%s)", updated, error)
-                break
-            except ValueError as error:
-                logger.warning("precip: cell %s archive response unusable (%s) - skipping", cell_id, error)
-                continue
-            upsert_precip_days(db, cell_id, fetched, precip.ARCHIVE_SOURCE)
-            series.update(fetched)
-        writeback: list[tuple[int, float | None, float | None]] = []
-        for obs_id, observed_on in members:
-            end = observed_on - dt.timedelta(days=1)
-            sums = {window: precip.window_sum(series, end, window) for window in _PRECIP_WINDOWS}
-            if sums[7] is not None:
-                writeback.append((obs_id, sums[7], sums[30]))
-        updated += set_observation_precip(db, writeback)
+                except ValueError as error:
+                    logger.warning("precip: cell %s archive response unusable (%s) - skipping", cell_id, error)
+                    continue
+                upsert_precip_days(db, cell_id, fetched, precip.ARCHIVE_SOURCE)
+                series.update(fetched)
+            writeback: list[tuple[int, float | None, float | None]] = []
+            for obs_id, observed_on in chunk:
+                end = observed_on - dt.timedelta(days=1)
+                sums = {window: precip.window_sum(series, end, window) for window in _PRECIP_WINDOWS}
+                if sums[7] is not None:
+                    writeback.append((obs_id, sums[7], sums[30]))
+            updated += set_observation_precip(db, writeback)
+        if stopped:
+            break
     if updated:
         logger.info("precip: backfilled %d observations", updated)
     return updated
