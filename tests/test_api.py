@@ -7,6 +7,7 @@ import json
 import threading
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import h3
 import httpx
@@ -1464,6 +1465,19 @@ def test_index_serves_built_frontend_or_hint(client: TestClient) -> None:
     response = client.get("/")
     assert response.status_code in (200, 503)
     assert "Foray Planner" in response.text or "<!doctype html>" in response.text.lower()
+
+
+def test_index_is_revalidated_so_a_deploy_cannot_leave_a_stale_page(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The page names hashed asset files that a deploy removes, so it must never be reused unchecked."""
+    (tmp_path / "index.html").write_text("<!doctype html><title>Foray Planner</title>")
+    monkeypatch.setattr("foray.api.routes.index.DIST", tmp_path)
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
 
 
 def test_get_coverage_reports_latest_run_not_a_cumulative_sum(client: TestClient, con: psycopg.Connection) -> None:
