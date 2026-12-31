@@ -18,7 +18,9 @@ def index() -> Any:
     # just hand back the built entry point.
     """Serve the built single-page client (``index.html``), or a short hint if the bundle has not been built."""
     if (DIST / "index.html").is_file():
-        return FileResponse(DIST / "index.html")
+        # The page names hashed asset files that each deploy replaces, so a browser must revalidate
+        # it: without this it may reuse an old copy that points at files which now return 404.
+        return FileResponse(DIST / "index.html", headers={"Cache-Control": "no-cache"})
     return HTMLResponse(
         "<h1>Foray Planner</h1><p>Frontend not built. Run "
         "<code>cd frontend &amp;&amp; npm ci &amp;&amp; npm run build</code>.</p>",
